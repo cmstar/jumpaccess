@@ -222,9 +222,10 @@ export interface Backend {
   zmodem?: import('./zmodemTypes').ZmodemBackend
   bootstrap(): Promise<BootstrapState>
   listOrganizations(profile: string): Promise<Organization[]>
+  listAliases(profile: string, organization: string): Promise<Alias[]>
   listAssets(request: { profile: string; organization: string; search: string; offset: number; limit: number }): Promise<AssetPage>
   getAsset(request: { profile: string; organization: string; asset: string }): Promise<AssetDetail>
-  quickSearch(request: { profile: string; organization: string; query: string; limit: number }): Promise<Asset[]>
+  quickSearch(request: { profile: string; organization: string; query: string; limit: number; skipAliasLookup?: boolean }): Promise<Asset[]>
   addProfile(name: string, siteURL: string): Promise<void>
   updateProfileURL(name: string, siteURL: string): Promise<void>
   deleteProfile(name: string): Promise<void>
@@ -316,6 +317,7 @@ type DesktopBinding = {
   EndZmodemTransfer(id: string): Promise<void>
   Bootstrap(): Promise<Omit<BootstrapState, 'preferences'> & { preferences: GoPreferences }>
   ListOrganizations(profile: string): Promise<Organization[]>
+  ListAliases(profile: string, organization: string): Promise<Alias[]>
   ListAssets(request: Parameters<Backend['listAssets']>[0]): Promise<AssetPage>
   GetAsset(request: Parameters<Backend['getAsset']>[0]): Promise<AssetDetail>
   QuickSearch(request: Parameters<Backend['quickSearch']>[0]): Promise<Asset[]>
@@ -493,6 +495,7 @@ export const wailsBackend: Backend = {
   listAssets: (request) => binding().ListAssets(request),
   getAsset: (request) => binding().GetAsset(request),
   quickSearch: (request) => binding().QuickSearch(request),
+  listAliases: (profile, organization) => binding().ListAliases(profile, organization),
   addProfile: (name, siteURL) => binding().AddProfile(name, siteURL),
   updateProfileURL: (name, siteURL) => binding().UpdateProfileURL(name, siteURL),
   deleteProfile: (name) => binding().DeleteProfile(name),

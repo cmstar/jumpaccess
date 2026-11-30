@@ -551,6 +551,7 @@ function makeBackend(overrides: Partial<Backend> = {}): Backend {
     bootstrap: vi.fn().mockResolvedValue(bootstrapState),
     listOrganizations: vi.fn().mockResolvedValue([{ id: 'org-1', name: '研发中心' }]),
     listAssets: vi.fn().mockResolvedValue(assetPage),
+    listAliases: vi.fn().mockResolvedValue([]),
     getAsset: vi.fn().mockResolvedValue(assetDetail),
     quickSearch: vi.fn().mockResolvedValue(assetPage.results),
     addProfile: vi.fn().mockResolvedValue(undefined),
@@ -2618,6 +2619,136 @@ test('快速连接复用资产页已有数据并在本地筛选', async () => {
   expect(within(dialog).getByText('没有匹配结果')).toBeInTheDocument()
   await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 220)) })
   expect(backend.quickSearch).not.toHaveBeenCalled()
+})
+
+test('快速连接按本地别名补查未加载资产，同一目标只查一次并复用到下次连接', async () => {
+  const id = '837ec401-ebd6-47f3-b594-b9916ec08e9f'
+  const aliases = ['production-db', 'production-db-admin'].map(name => ({
+    name, asset: id, account: 'account-1', organization: 'org-1',
+  }))
+  const getAsset = vi.fn(async ({ asset }: { asset: string }) =>
+    asset === id ? { ...assetDetail, id, name: 'database', aliases } : assetDetail)
+  const backend = makeBackend({
+    listAssets: vi.fn().mockResolvedValue({ ...assetPage, count: 101 }),
+    listAliases: vi.fn().mockResolvedValue([...assetPage.results[0].aliases, ...aliases]),
+    getAsset,
+  })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  for (const [index, query] of ['PRODUCTION', 'production-db-admin'].entries()) {
+    await user.click(screen.getByRole('button', { name: '新建连接' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+    const search = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+    await user.clear(search)
+    await user.type(search, query)
+    if (index === 0) expect(await dialog.findByText('production-web')).toBeInTheDocument()
+    await user.click(await dialog.findByText('production-db-admin'))
+    await waitFor(() => expect(backend.startSSHSession).toHaveBeenCalledTimes(index + 1))
+  }
+  expect(getAsset.mock.calls.filter(([request]) => request.asset === id)).toHaveLength(1)
+  expect(backend.quickSearch).not.toHaveBeenCalled()
+  expect(backend.listAssets).toHaveBeenCalledTimes(1)
+})
+
+test('别名补查失败时仍显示其他匹配，再次搜索会重试失败目标', async () => {
+  const aliases = ['team-one', 'team-two'].map((name, i) => ({
+    name, asset: `db-${i}`, account: '', organization: 'org-1',
+  }))
+  let offline = true
+  const getAsset = vi.fn(async ({ asset }: { asset: string }) => {
+    const alias = aliases.find(item => item.asset === asset)
+    if (!alias) return assetDetail
+    if (asset === 'db-0' && offline) throw new Error('查询资产失败')
+    return { ...assetDetail, id: asset, aliases: [alias] }
+  })
+  const backend = makeBackend({ getAsset, listAliases: vi.fn().mockResolvedValue(aliases) })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  await user.click(screen.getByRole('button', { name: '新建连接' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  const search = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  await user.type(search, 'team')
+  expect(await dialog.findByText('team-two')).toBeInTheDocument()
+  expect(dialog.queryByText('team-one')).not.toBeInTheDocument()
+  expect(screen.getByText('查询资产失败')).toBeInTheDocument()
+  offline = false
+  await user.type(search, '-one')
+  expect(await dialog.findByText('team-one')).toBeInTheDocument()
+  expect(getAsset.mock.calls.filter(([r]) => r.asset === 'db-0')).toHaveLength(2)
+})
+
+test('没有已加载资产时合并关键词和本地别名命中，补查成功后复用详情', async () => {
+  const alias = { name: 'production-db', asset: 'db-id', organization: 'org-1', account: '' }
+  const detail = { ...assetDetail, id: alias.asset, name: 'database', aliases: [alias] }
+  const backend = makeBackend({
+    listAssets: vi.fn().mockResolvedValue({ ...assetPage, count: 0, results: [] }),
+    listAliases: vi.fn().mockResolvedValue([alias]),
+    quickSearch: vi.fn().mockResolvedValue(assetPage.results),
+    getAsset: vi.fn(async ({ asset }) => asset === alias.asset ? detail : assetDetail),
+  })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByRole('heading', { name: '资产' })
+  await user.click(screen.getByRole('button', { name: '新建连接' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  const search = dialog.getByRole('combobox', { name: '搜索资产或别名' })
+  await user.type(search, 'production')
+  expect(await dialog.findByText(alias.name)).toBeInTheDocument()
+  expect(dialog.getByText('production-web')).toBeInTheDocument()
+  expect(backend.quickSearch).toHaveBeenCalledWith(expect.objectContaining({ query: 'production', skipAliasLookup: true }))
+  await user.clear(search)
+  await user.type(search, alias.name)
+  expect(await dialog.findByText(alias.name)).toBeInTheDocument()
+  expect(vi.mocked(backend.getAsset).mock.calls.filter(([r]) => r.asset === alias.asset)).toHaveLength(1)
+})
+
+test('宽泛别名搜索重复打开时复用首批结果，完整别名可定位批次外的目标', async () => {
+  const aliases = Array.from({ length: 22 }, (_, index) => ({
+    name: `node-${index}`, asset: `off-page-${index}`, organization: 'org-1', account: '',
+  }))
+  const getAsset = vi.fn(async ({ asset }: { asset: string }) => {
+    const alias = aliases.find(item => item.asset === asset)
+    return alias ? { ...assetDetail, name: asset, id: asset, aliases: [alias] } : assetDetail
+  })
+  const backend = makeBackend({ listAliases: vi.fn().mockResolvedValue(aliases), getAsset })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  for (const [index, query] of ['node', 'node', 'node-21'].entries()) {
+    await user.click(screen.getByRole('button', { name: '新建连接' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+    await user.type(dialog.getByRole('combobox', { name: '搜索资产或别名' }), query)
+    expect(await dialog.findByText(index === 2 ? 'node-21' : 'node-19')).toBeInTheDocument()
+    await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 200)) })
+    expect(getAsset.mock.calls.filter(([r]) => r.asset.startsWith('off-page-'))).toHaveLength(index === 2 ? 21 : 20)
+    await user.click(dialog.getByRole('button', { name: '关闭' }))
+  }
+})
+
+test('关闭快速连接后到达的别名详情不写入缓存', async () => {
+  const alias = { name: 'late-db', asset: 'late-asset', organization: 'org-1', account: '' }
+  const detail = { ...assetDetail, id: alias.asset, aliases: [alias] }
+  let finish!: (value: AssetDetail) => void
+  const delayed = new Promise<AssetDetail>(resolve => { finish = resolve })
+  const getAsset = vi.fn(async ({ asset }: { asset: string }) => asset === alias.asset ? delayed : assetDetail)
+  const backend = makeBackend({ getAsset, listAliases: vi.fn().mockResolvedValue([alias]) })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  await user.click(screen.getByRole('button', { name: '新建连接' }))
+  const first = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  await user.type(first.getByRole('combobox', { name: '搜索资产或别名' }), alias.name)
+  await waitFor(() => expect(getAsset).toHaveBeenCalledWith(expect.objectContaining({ asset: alias.asset })))
+  await user.click(first.getByRole('button', { name: '关闭' }))
+  await act(async () => finish(detail))
+  await user.click(screen.getByRole('button', { name: '新建连接' }))
+  const next = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  expect(next.queryByText(alias.name)).not.toBeInTheDocument()
+  await user.type(next.getByRole('combobox', { name: '搜索资产或别名' }), alias.name)
+  expect(await next.findByText(alias.name)).toBeInTheDocument()
+  expect(getAsset.mock.calls.filter(([r]) => r.asset === alias.asset)).toHaveLength(2)
 })
 
 test.each(['搜索命中', '搜索无结果', 'Alias 筛选'])('快速连接搜索全部已加载资产，不受资产页%s影响', async (filter) => {

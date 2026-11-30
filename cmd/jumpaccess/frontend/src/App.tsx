@@ -1,4 +1,4 @@
-import { lazy, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Boxes,
   Bug,
@@ -46,6 +46,7 @@ import { MCPWorkspace } from './components/MCPWorkspace'
 import { PageHeading } from './components/PageHeading'
 import { useTerminalFullscreen } from './model/useTerminalFullscreen'
 import { useTabShortcuts } from './model/useTabShortcuts'
+import { filterQuickAssets, useQuickSearch } from './model/useQuickSearch'
 import { DeveloperSettings } from './components/DeveloperSettings'
 import appIconURL from '../../build/appicon.svg'
 import type { TerminalActions } from './components/TerminalPane'
@@ -221,17 +222,6 @@ function formatSyncTime(value: Date | null): string {
   return `${date} ${time}`
 }
 
-function filterQuickAssets(assets: Asset[], query: string, limit = 20): Asset[] {
-  const normalizedQuery = query.trim().toLowerCase()
-  if (!normalizedQuery) return assets.slice(0, limit)
-  return assets.filter((asset) => [
-    asset.id,
-    asset.name,
-    asset.address,
-    ...asset.aliases.map((alias) => alias.name),
-  ].some((value) => value.toLowerCase().includes(normalizedQuery))).slice(0, limit)
-}
-
 function authPresentation(auth?: AuthStatus): { description: string; offline: boolean; title: string } {
   if (!auth?.loggedIn) return { title: '需要登录', description: '打开 Profile 管理', offline: true }
   const remaining = auth.expiresAt ? new Date(auth.expiresAt).getTime() - Date.now() : Number.POSITIVE_INFINITY
@@ -327,6 +317,10 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   const [assets, setAssets] = useState<AssetPage>({ count: 0, offset: 0, limit: pageSize, aliasCount: 0, results: [] })
   const [loadedAssets, setLoadedAssets] = useState<Asset[]>([])
   const [details, setDetails] = useState<Record<string, AssetDetail>>({})
+  const getAssetForDisplay = useCallback<Backend['getAsset']>(request => {
+    const cached = request.profile === profile && request.organization === organization && details[request.asset]
+    return cached ? Promise.resolve(cached) : backend.getAsset(request)
+  }, [backend, details, organization, profile])
   const [detailErrors, setDetailErrors] = useState<Record<string, string>>({})
   const detailContext = useRef('')
   detailContext.current = `${profile}\0${organization}`
@@ -751,16 +745,13 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     return () => window.removeEventListener('focus', ensureWindowVisible)
   }, [backend])
 
-  useEffect(() => {
-    if (!quickOpen || !profile || !organization || !currentProfileLoggedIn || loadedAssets.length > 0) return
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      backend.quickSearch({ profile, organization, query: quickQuery.trim(), limit: 20 })
-        .then((results) => { if (!cancelled) setQuickResults(results) })
-        .catch((reason) => { if (!cancelled) showError(errorMessage(reason)) })
-    }, 160)
-    return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [loadedAssets.length, backend, currentProfileLoggedIn, organization, profile, quickOpen, quickQuery])
+  const reportQuickError = useCallback((reason: unknown) => showError(errorMessage(reason)), [showError])
+  useQuickSearch({
+    backend, profile, organization, site: currentProfile?.url,
+    enabled: quickOpen && !!profile && !!organization && currentProfileLoggedIn,
+    query: quickQuery, loaded: loadedAssets, setLoaded: setLoadedAssets,
+    setDetails, setResults: setQuickResults, onError: reportQuickError,
+  })
 
   async function reloadBootstrap(preferredProfile?: string) {
     const state = await backend.bootstrap()
@@ -982,7 +973,8 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   }
 
   async function beginSSHConnection(tabID: string, descriptor: SSHDescriptor, reconnecting: boolean) {
-    void backend.getAsset({ profile: descriptor.profile, organization: descriptor.organization, asset: descriptor.assetID || descriptor.target })
+    const request = { profile: descriptor.profile, organization: descriptor.organization, asset: descriptor.assetID || descriptor.target }
+    void (reconnecting ? backend.getAsset(request) : getAssetForDisplay(request))
       .then((detail) => setSSHSFTPSupport((current) => ({ ...current, [tabID]: supportsProtocol(detail, 'sftp') })))
       .catch(() => setSSHSFTPSupport((current) => ({ ...current, [tabID]: false })))
     const attempt = Symbol(tabID)
@@ -1245,6 +1237,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   return (
     <TerminalBackgroundProvider backend={backend} settings={bootstrap.preferences.terminalBackground}><main className={`app-shell ${navigator.platform.toLowerCase().includes('mac') ? 'mac' : 'windows'}${terminalFullscreen.fullscreen ? ' terminal-fullscreen' : ''}`}>
       <TitleBar
+        getAssetForDisplay={getAssetForDisplay}
         fullscreen={terminalFullscreen.fullscreen}
         backend={backend}
         mcpRunning={mcpRunning}
@@ -1326,7 +1319,8 @@ function tabIcon(tab: AppTab) {
   return <TerminalSquare />
 }
 
-function TitleBar({ backend, activeTabID, auth, fullscreen, mcpRunning, onActivate, onClose, onMinimize, onMove, onOpenQuick, onOpenSingleton, onQuit, profile, showTabCloseButtons, tabs }: {
+function TitleBar({ backend, activeTabID, auth, fullscreen, getAssetForDisplay, mcpRunning, onActivate, onClose, onMinimize, onMove, onOpenQuick, onOpenSingleton, onQuit, profile, showTabCloseButtons, tabs }: {
+  getAssetForDisplay: Backend['getAsset']
   mcpRunning: boolean
   fullscreen: boolean
   backend: Backend
@@ -1343,7 +1337,7 @@ function TitleBar({ backend, activeTabID, auth, fullscreen, mcpRunning, onActiva
   showTabCloseButtons: boolean
   tabs: AppTab[]
 }) {
-  const tabDisplayNames = useTabDisplayNames(backend, tabs)
+  const tabDisplayNames = useTabDisplayNames(backend, tabs, getAssetForDisplay)
   const mac = navigator.platform.toLowerCase().includes('mac')
   const runtime = window.runtime
   const [maximized, setMaximized] = useState(false)

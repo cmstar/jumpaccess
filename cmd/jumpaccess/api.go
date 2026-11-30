@@ -27,6 +27,10 @@ func (a *desktopApp) GetAsset(request desktopapp.AssetRequest) (desktopapp.Asset
 	return a.api.GetAsset(a.context(), request)
 }
 
+func (a *desktopApp) ListAliases(profile, organization string) ([]desktopapp.AliasView, error) {
+	return a.api.ListAliases(profile, organization)
+}
+
 func (a *desktopApp) QuickSearch(request desktopapp.QuickSearchRequest) ([]desktopapp.AssetView, error) {
 	return a.api.QuickSearch(a.context(), request)
 }

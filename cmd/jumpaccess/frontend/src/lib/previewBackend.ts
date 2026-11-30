@@ -239,9 +239,16 @@ export function createPreviewBackend(options: { scenario?: DemoScenario } = {}):
     },
     getAsset: ({ asset }) => delay(clone(details.get(asset) ?? details.get(assets.find((item) => item.name === asset)?.id ?? '')!)),
     async quickSearch(request) {
-      const page = await this.listAssets({ profile: request.profile, organization: request.organization, search: request.query, offset: 0, limit: request.limit })
-      return page.results
+      if (!request.skipAliasLookup) {
+        const page = await this.listAssets({ profile: request.profile, organization: request.organization, search: request.query, offset: 0, limit: request.limit })
+        return page.results
+      }
+      const query = request.query.toLowerCase()
+      return delay(clone(assets.filter(asset => [asset.id, asset.name, asset.address].some(value => value.toLowerCase().includes(query))).slice(0, request.limit)))
     },
+    listAliases: (profile, organization) => delay(clone(profile === 'office'
+      ? assets.flatMap(asset => asset.aliases).filter(alias => !alias.organization || alias.organization === organization || organization === '00000000-0000-0000-0000-000000000000')
+      : [])),
     addProfile: async (name, siteURL) => { state.profiles.push({ name, url: siteURL, organization: '', aliasCount: 0, auth: { loggedIn: false, expired: false, refreshAvailable: false, expiresAt: '' } }) },
     updateProfileURL: async (name, siteURL) => {
       const profile = state.profiles.find((item) => item.name === name)

@@ -145,6 +145,10 @@ func (s Service) ListOrganizations(ctx context.Context, profile string) ([]Organ
 }
 
 func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (AssetPage, error) {
+	return s.listAssets(ctx, request, true)
+}
+
+func (s Service) listAssets(ctx context.Context, request AssetListRequest, searchAliases bool) (AssetPage, error) {
 	profileName, profile, organization, err := s.resolveContext(request.Profile, request.Organization)
 	if err != nil {
 		return AssetPage{}, err
@@ -160,7 +164,7 @@ func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (Asse
 		seen[asset.ID] = struct{}{}
 	}
 	query := strings.TrimSpace(request.Search)
-	if query != "" {
+	if searchAliases && query != "" {
 		for name, alias := range profile.Aliases {
 			if !strings.Contains(strings.ToLower(name), strings.ToLower(query)) || !sameOrganization(alias.Organization, organization) {
 				continue
@@ -184,7 +188,7 @@ func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (Asse
 		}
 	}
 	for _, asset := range assets {
-		aliases := aliasesForAsset(profile.Aliases, organization, asset)
+		aliases := aliasViews(profile.Aliases, organization, &asset)
 		results = append(results, assetView(asset, aliases))
 	}
 	count := page.Count
@@ -237,7 +241,7 @@ func (s Service) GetAsset(ctx context.Context, request AssetRequest) (AssetDetai
 		return AssetDetailView{}, err
 	}
 	result := AssetDetailView{
-		AssetView: assetView(detail.Asset, aliasesForAsset(profile.Aliases, organization, detail.Asset)),
+		AssetView: assetView(detail.Asset, aliasViews(profile.Aliases, organization, &detail.Asset)),
 		Accounts:  make([]AccountView, 0, len(detail.Accounts)),
 		Protocols: make([]ProtocolView, 0, len(detail.Protocols)),
 	}
@@ -255,12 +259,13 @@ func (s Service) QuickSearch(ctx context.Context, request QuickSearchRequest) ([
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	page, err := s.ListAssets(ctx, AssetListRequest{
+	// 快速连接单独匹配本地别名，并将补查得到的完整详情缓存到当前工作区。
+	page, err := s.listAssets(ctx, AssetListRequest{
 		Profile:      request.Profile,
 		Organization: request.Organization,
 		Search:       request.Query,
 		Limit:        limit,
-	})
+	}, !request.SkipAliasLookup)
 	if err != nil {
 		return nil, err
 	}
@@ -425,10 +430,18 @@ func (s Service) resolveContext(requestedProfile, requestedOrganization string) 
 	return profileName, profile, organization, nil
 }
 
-func aliasesForAsset(aliases map[string]projectconfig.Alias, organization string, asset jumpserver.Asset) []AliasView {
+func (s Service) ListAliases(profileName, organization string) ([]AliasView, error) {
+	_, profile, organization, err := s.resolveContext(profileName, organization)
+	if err != nil {
+		return nil, err
+	}
+	return aliasViews(profile.Aliases, organization, nil), nil
+}
+
+func aliasViews(aliases map[string]projectconfig.Alias, organization string, asset *jumpserver.Asset) []AliasView {
 	names := make([]string, 0)
 	for name, alias := range aliases {
-		if sameOrganization(alias.Organization, organization) && aliasMatchesAsset(alias, asset) {
+		if sameOrganization(alias.Organization, organization) && (asset == nil || aliasMatchesAsset(alias, *asset)) {
 			names = append(names, name)
 		}
 	}

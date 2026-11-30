@@ -27,6 +27,7 @@ type fakeResources struct {
 	page          jumpserver.AssetPage
 	details       map[string]jumpserver.AssetDetail
 	lastSearch    string
+	lookups       []string
 }
 
 func (f *fakeResources) ListOrganizations(context.Context, string) ([]jumpserver.Organization, error) {
@@ -39,6 +40,7 @@ func (f *fakeResources) ListAssets(_ context.Context, _, _, search string, _, _ 
 }
 
 func (f *fakeResources) FindAsset(_ context.Context, _, _, reference string) (jumpserver.AssetDetail, error) {
+	f.lookups = append(f.lookups, reference)
 	return f.details[reference], nil
 }
 
@@ -83,6 +85,32 @@ func TestBootstrapReturnsSortedProfilesAuthAndDesktopPreferences(t *testing.T) {
 	}
 	if !got.Profiles[0].Auth.LoggedIn || got.Profiles[0].AliasCount != 1 || got.Profiles[0].Auth.ExpiresAt != time.Unix(100, 0).UTC().Format(time.RFC3339) {
 		t.Fatalf("production summary = %#v", got.Profiles[0])
+	}
+}
+
+func TestListAliasesReadsOnlyLocalBindingsInScope(t *testing.T) {
+	store := projectconfig.Store{Path: filepath.Join(t.TempDir(), "config.toml")}
+	configuration := projectconfig.Default()
+	configuration.Profiles["work"] = projectconfig.Profile{
+		URL: "https://jump.example.test", Organization: "org-1",
+		Aliases: map[string]projectconfig.Alias{
+			"global": {Asset: "web"},
+			"local":  {Asset: "asset-2", Organization: "org-1", Account: "ops"},
+			"other":  {Asset: "asset-3", Organization: "org-2"},
+		},
+	}
+	if err := store.Save(configuration); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{Config: store}
+	got, err := s.ListAliases("work", "org-1")
+	want := []AliasView{{Name: "global", Asset: "web"}, {Name: "local", Asset: "asset-2", Organization: "org-1", Account: "ops"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("scoped aliases = %#v, %v", got, err)
+	}
+	got, err = s.ListAliases("work", allOrganizationsID)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("all organizations = %#v, %v", got, err)
 	}
 }
 
@@ -139,6 +167,11 @@ func TestListAssetsSearchesAliasesAndMergesWithoutDuplicates(t *testing.T) {
 	}
 	if got.AliasCount != 2 {
 		t.Fatalf("AliasCount = %d, want organization total 2", got.AliasCount)
+	}
+	resources.lookups = nil
+	_, err = service.QuickSearch(context.Background(), QuickSearchRequest{Query: "production", SkipAliasLookup: true})
+	if err != nil || resources.lastSearch != "production" || len(resources.lookups) != 0 {
+		t.Fatalf("text-only quick search = %q, lookups = %v, err = %v", resources.lastSearch, resources.lookups, err)
 	}
 }
 

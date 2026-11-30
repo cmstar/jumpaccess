@@ -7,7 +7,7 @@ export interface TabDisplayNames {
   account: string
 }
 
-export function useTabDisplayNames(backend: Backend, tabs: AppTab[]) {
+export function useTabDisplayNames(backend: Backend, tabs: AppTab[], getAsset: Backend['getAsset']) {
   const [, setRevision] = useState(0)
   const cache = useMemo(() => ({
     organizations: new Map<string, Organization[]>(),
@@ -36,9 +36,9 @@ export function useTabDisplayNames(backend: Backend, tabs: AppTab[]) {
     }
     if (profile && organization && asset && account) {
       request(`account:${accountKey}`, cache.accounts, accountKey,
-        async () => (await backend.getAsset({ profile, organization, asset })).accounts)
+        async () => (await getAsset({ profile, organization, asset })).accounts)
     }
-  }, [backend, cache])
+  }, [backend, cache, getAsset])
 
   useEffect(() => {
     tabs.filter(isConnectionTab).forEach(load)
