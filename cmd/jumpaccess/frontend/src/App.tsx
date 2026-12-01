@@ -48,6 +48,7 @@ import { useTerminalFullscreen } from './model/useTerminalFullscreen'
 import { useTabShortcuts } from './model/useTabShortcuts'
 import { filterQuickAssets, useQuickSearch } from './model/useQuickSearch'
 import { syncAssetPages } from './model/syncAssetPages'
+import { useDailyAssetSync } from './model/useDailyAssetSync'
 import { DeveloperSettings } from './components/DeveloperSettings'
 import appIconURL from '../../build/appicon.svg'
 import type { TerminalActions } from './components/TerminalPane'
@@ -408,6 +409,9 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   const currentProfileLoggedIn = currentProfile?.auth.loggedIn === true
   const syncingResources = refreshing || organizationsLoading || syncBusy
   const visitedPages = useMemo(() => new Map<string, Set<number>>(), [backend, profile, organization, currentProfile?.url, currentProfileLoggedIn])
+  const markAssetSyncComplete = useDailyAssetSync(
+    currentProfileLoggedIn && organization ? visitedPages : null, () => syncResources('automatic'),
+  )
   const syncedNavigation = useRef<{ history: typeof visitedPages; search: string; offset: number } | null>(null)
   const currentAuth = authPresentation(currentProfile?.auth)
   const selectedAsset = assets.results.find((asset) => asset.id === selectedAssetID) ?? assets.results[0]
@@ -785,7 +789,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     }
   }
 
-  async function syncResources() {
+  async function syncResources(trigger: 'manual' | 'automatic') {
     if (activeSync.current || syncingResources || !profile || !currentProfileLoggedIn) return
     if (!organization && organizations.length > 0) {
       showWarning('请先选择 Organization，再同步资产。')
@@ -833,7 +837,9 @@ function AppContent({ backend = wailsBackend }: AppProps) {
         }
         setBootstrap(current => current && { ...current, profiles: current.profiles.map(item => item.name === profile ? { ...item, auth } : item) })
         setLastSynced(new Date())
+        markAssetSyncComplete()
       }
+      if (trigger === 'automatic') return
       if (!orgs.length) showWarning(`${profile} 同步完成，但没有可用的 Organization。`)
       else if (!organization) showInfo(`${profile} Organization 同步成功，请选择 Organization 后查看资产。`)
       else showInfo(`${profile} 资产同步成功`)
@@ -1322,7 +1328,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
         {workspace.tabs.some((tab) => tab.kind === 'assets') ? (
           <div className="content" hidden={activeTab?.kind !== 'assets'}>
             <section className="asset-pane">
-              <PageHeading eyebrow="资源发现" title="资产" description="浏览当前 Organization 中有权访问的资产，并建立已授权的 SSH 或 SFTP 连接。"><div className="refresh-controls"><span className="last-refreshed"><Clock3 />最近同步 {formatSyncTime(lastSynced)}</span><button className="button secondary" disabled={syncingResources || !profile || !currentProfileLoggedIn} onClick={syncResources} type="button"><RefreshCcw className={syncingResources ? 'spin' : ''} />{syncingResources ? '同步中…' : '立即同步'}</button></div></PageHeading>
+              <PageHeading eyebrow="资源发现" title="资产" description="浏览当前 Organization 中有权访问的资产，并建立已授权的 SSH 或 SFTP 连接。"><div className="refresh-controls"><span className="last-refreshed"><Clock3 />最近同步 {formatSyncTime(lastSynced)}</span><button className="button secondary" disabled={syncingResources || !profile || !currentProfileLoggedIn} onClick={() => void syncResources('manual')} type="button"><RefreshCcw className={syncingResources ? 'spin' : ''} />{syncingResources ? '同步中…' : '立即同步'}</button></div></PageHeading>
               {!profile ? <EmptyState title="尚未创建 Profile" action="添加 Profile" onAction={() => { openSingleton('profiles'); setProfileDialog(true) }} /> : <>
                 <div className="asset-toolbar"><label className="search-box"><Search /><input autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} ref={searchRef} role="searchbox" aria-label="搜索资产或 Alias" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索名称、地址、Asset ID 或 Alias" /><kbd>/</kbd></label><AliasFilterMenu onChange={setAliasFilter} value={aliasFilter} /></div>
                 <div className="asset-table-card"><table><thead><tr><th>资产 ({assets.count})</th><th>类型</th><th>Alias ({assets.aliasCount})</th><th aria-label="操作" /></tr></thead><tbody>{filteredAssets.map((asset) => <AssetRow asset={asset} detail={details[asset.id]} key={asset.id} onBind={(alias, account) => void changeAliasAccount(alias, account)} onConnect={() => void connectAsset(asset)} onConnectAlias={(alias) => void connectAlias(asset, alias)} onConnectSFTP={() => void connectAsset(asset, 'sftp')} onConnectAliasSFTP={(alias) => void connectAlias(asset, alias, 'sftp')} onCreateAlias={() => { setSelectedAssetID(asset.id); setAliasAsset(asset) }} onDeleteAlias={setPendingAliasDeletion} onEditAlias={(alias) => setAliasEditor({ asset, alias })} onEnsureDetail={() => void run(async () => { await ensureDetail(asset) })} onSelect={() => setSelectedAssetID(asset.id)} selected={asset.id === selectedAsset?.id} />)}</tbody></table>{filteredAssets.length === 0 ? <div className="table-empty"><Search /><strong>没有符合条件的资产</strong><span>请调整搜索、筛选或 Organization。</span></div> : null}{assets.count > pageSize ? <div className="table-footer"><span>{offset + 1}–{Math.min(offset + assets.results.length, assets.count)} / {assets.count}</span><div><button className="button secondary small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button className="button secondary small" disabled={offset + assets.results.length >= assets.count} onClick={() => setOffset(offset + pageSize)}>下一页</button></div></div> : null}</div>

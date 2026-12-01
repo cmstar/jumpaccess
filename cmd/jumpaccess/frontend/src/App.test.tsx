@@ -1278,6 +1278,66 @@ test.each([
   }
 })
 
+test('自动同步在其他 Tab 满 24 小时重读已浏览的页，翻页不推迟同步', async () => {
+  const hour = 60 * 60 * 1000
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    const listAssets = vi.fn<Backend['listAssets']>(async ({ offset }) => ({
+      ...assetPage, count: 101, offset, results: [{ ...assetPage.results[0], id: `asset-${offset}` }],
+    }))
+    const backend = makeBackend({ listAssets })
+    await act(async () => { render(<App backend={backend} />) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(23 * hour) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下一页' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '打开设置' })) })
+    expect(listAssets.mock.calls.map(([request]) => request.offset)).toEqual([0, 100])
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(hour) })
+    expect(listAssets.mock.calls.map(([request]) => request.offset)).toEqual([0, 100, 0, 100])
+    expect(screen.queryByText('production 资产同步成功')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '资产' }))
+    expect(screen.getByText('101–101 / 101')).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('手动同步成功重新计时，休眠多日只补一次，自动同步失败五分钟后重试', async () => {
+  const hour = 60 * 60 * 1000
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    const listAssets = vi.fn<Backend['listAssets']>().mockResolvedValue(assetPage)
+    const backend = makeBackend({ listAssets })
+    const app = render(<App backend={backend} />)
+    await act(async () => {})
+    await act(async () => { await vi.advanceTimersByTimeAsync(23 * hour) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '立即同步' })) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(hour) })
+    expect(listAssets).toHaveBeenCalledTimes(2)
+    const priorSync = screen.getByText(/最近同步/).textContent
+    let fail!: (error: Error) => void
+    listAssets.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    vi.setSystemTime(Date.now() + 72 * hour)
+    await act(async () => {
+      fireEvent.focus(window)
+      fireEvent(window, new Event('online'))
+    })
+    expect(listAssets).toHaveBeenCalledTimes(3)
+    await act(async () => { fail(new Error('自动同步失败')) })
+    expect(screen.getByText(/最近同步/).textContent?.slice(-8)).toEqual(priorSync?.slice(-8))
+    expect(screen.getByTestId('asset-row-asset-1')).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1) })
+    expect(listAssets).toHaveBeenCalledTimes(3)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(listAssets).toHaveBeenCalledTimes(4)
+    app.unmount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(24 * hour) })
+    expect(listAssets).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('首次资产加载完成前显示尚未同步', async () => {
   const backend = makeBackend({ listAssets: vi.fn().mockReturnValue(new Promise<AssetPage>(() => {})) })
   render(<App backend={backend} />)
