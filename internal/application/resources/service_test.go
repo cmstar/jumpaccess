@@ -43,6 +43,10 @@ type fakeAPI struct {
 	assetQuery    *jumpserver.AssetQuery
 }
 
+func (f fakeAPI) ListAssetsByIDs(context.Context, []string) ([]jumpserver.Asset, error) {
+	return f.page.Results, nil
+}
+
 func (f fakeAPI) ListOrganizations(context.Context) ([]jumpserver.Organization, error) {
 	return f.organizations, nil
 }

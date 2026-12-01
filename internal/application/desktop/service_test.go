@@ -30,6 +30,10 @@ type fakeResources struct {
 	lookups       []string
 }
 
+func (f *fakeResources) ListAssetsByIDs(context.Context, string, string, []string) ([]jumpserver.Asset, error) {
+	return f.page.Results, nil
+}
+
 func (f *fakeResources) ListOrganizations(context.Context, string) ([]jumpserver.Organization, error) {
 	return f.organizations, nil
 }

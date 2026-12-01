@@ -237,6 +237,7 @@ export function createPreviewBackend(options: { scenario?: DemoScenario } = {}):
       const matched = assets.filter((asset) => !query || [asset.id, asset.name, asset.address, ...asset.aliases.map((alias) => alias.name)].some((value) => value.toLowerCase().includes(query)))
       return delay({ count: matched.length, offset: request.offset, limit: request.limit, aliasCount: aliasCount(), results: clone(matched.slice(request.offset, request.offset + request.limit)) })
     },
+    listAssetsByIDs: (_profile, _organization, ids) => delay(clone(assets.filter(asset => ids.includes(asset.id)))),
     getAsset: ({ asset }) => delay(clone(details.get(asset) ?? details.get(assets.find((item) => item.name === asset)?.id ?? '')!)),
     async quickSearch(request) {
       if (!request.skipAliasLookup) {

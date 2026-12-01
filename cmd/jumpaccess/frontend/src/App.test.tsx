@@ -551,6 +551,7 @@ function makeBackend(overrides: Partial<Backend> = {}): Backend {
     bootstrap: vi.fn().mockResolvedValue(bootstrapState),
     listOrganizations: vi.fn().mockResolvedValue([{ id: 'org-1', name: '研发中心' }]),
     listAssets: vi.fn().mockResolvedValue(assetPage),
+    listAssetsByIDs: vi.fn().mockResolvedValue([]),
     listAliases: vi.fn().mockResolvedValue([]),
     getAsset: vi.fn().mockResolvedValue(assetDetail),
     quickSearch: vi.fn().mockResolvedValue(assetPage.results),
@@ -1306,6 +1307,63 @@ test('资产列表每页 100 条，前后翻页使用对应偏移量', async () 
   await user.click(screen.getByRole('button', { name: '上一页' }))
   expect(await screen.findByText('1–100 / 101')).toBeInTheDocument()
   expect(backend.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, limit: 100 }))
+})
+
+test('同步重读已浏览页并批量核对缺失资产，失败保留旧页面和快速连接缓存', async () => {
+  const asset = (id: string) => ({ ...assetPage.results[0], id, name: id, aliases: [] })
+  let changed = false
+  const backend = makeBackend({
+    listAssets: vi.fn(async ({ offset }) => {
+      const names = changed ? ['new-one', 'old-one', 'new-three'] : ['old-one', 'moved-away', 'deleted']
+      return { ...assetPage, offset, count: 201, results: [asset(names[offset / 100])] }
+    }),
+    getAsset: vi.fn(async ({ asset: id }) => ({ ...assetDetail, ...asset(id) })),
+    listAssetsByIDs: vi.fn().mockRejectedValueOnce(new Error('批量核对失败')).mockResolvedValue([asset('moved-away')]),
+  })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  for (const name of ['old-one', 'moved-away']) {
+    await screen.findByTestId('asset-row-' + name)
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+  }
+  await screen.findByTestId('asset-row-deleted')
+  changed = true
+  await user.click(screen.getByRole('button', { name: '立即同步' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('批量核对失败')
+  expect(screen.getByTestId('asset-row-deleted')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '立即同步' }))
+  await screen.findByTestId('asset-row-new-three')
+  expect(vi.mocked(backend.listAssets).mock.calls.slice(-3).map(([r]) => r.offset).sort((a,b) => a-b)).toEqual([0,100,200])
+  expect(backend.listAssetsByIDs).toHaveBeenLastCalledWith('production', 'org-1', ['moved-away', 'deleted'])
+  await user.click(screen.getByRole('button', { name: '新建连接' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  expect(dialog.getByText('moved-away')).toBeInTheDocument()
+  expect(dialog.queryByText('deleted')).not.toBeInTheDocument()
+})
+
+test('同步按原搜索词重读分页，当前页消失时显示最后有效页且不重复请求', async () => {
+  let count = 201
+  const backend = makeBackend({
+    listAssets: vi.fn(async r => ({
+      ...assetPage, offset: r.offset, count: r.search ? count : 1,
+      results: r.offset < count ? assetPage.results : [],
+    })),
+  })
+  const user = userEvent.setup()
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  await user.type(screen.getByRole('searchbox', { name: '搜索资产或 Alias' }), 'web')
+  for (const position of ['1–1 / 201', '101–101 / 201']) {
+    await screen.findByText(position)
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+  }
+  await screen.findByText('201–201 / 201')
+  count = 120
+  vi.mocked(backend.listAssets).mockClear()
+  await user.click(screen.getByRole('button', { name: '立即同步' }))
+  await screen.findByText('101–101 / 120')
+  expect(vi.mocked(backend.listAssets).mock.calls.map(([r]) => [r.search, r.offset])).toEqual([['', 0], ['web', 0], ['web', 100], ['web', 200]])
+  expect(backend.listAssetsByIDs).not.toHaveBeenCalled()
 })
 
 test.each(['加载失败', '返回空列表', '未选择组织'])('立即同步在组织列表%s后重试并填充选项', async (scenario) => {

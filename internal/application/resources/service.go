@@ -21,6 +21,7 @@ type TokenManager interface {
 
 type API interface {
 	connectapp.AssetAPI
+	ListAssetsByIDs(context.Context, []string) ([]jumpserver.Asset, error)
 	ListOrganizations(context.Context) ([]jumpserver.Organization, error)
 }
 
@@ -42,15 +43,16 @@ func (s Service) ListOrganizations(ctx context.Context, requestedProfile string)
 	return api.ListOrganizations(ctx)
 }
 
-func (s Service) ListAssets(ctx context.Context, requestedProfile, organization, search string, offset, limit int) (jumpserver.AssetPage, error) {
-	profile, configured, err := s.resolveProfile(requestedProfile)
+func (s Service) ListAssetsByIDs(ctx context.Context, requestedProfile, organization string, ids []string) ([]jumpserver.Asset, error) {
+	api, err := s.assetClient(ctx, requestedProfile, organization)
 	if err != nil {
-		return jumpserver.AssetPage{}, err
+		return nil, err
 	}
-	if organization == "" {
-		organization = configured.Organization
-	}
-	api, err := s.client(ctx, profile, configured.URL, organization)
+	return api.ListAssetsByIDs(ctx, ids)
+}
+
+func (s Service) ListAssets(ctx context.Context, requestedProfile, organization, search string, offset, limit int) (jumpserver.AssetPage, error) {
+	api, err := s.assetClient(ctx, requestedProfile, organization)
 	if err != nil {
 		return jumpserver.AssetPage{}, err
 	}
@@ -58,14 +60,7 @@ func (s Service) ListAssets(ctx context.Context, requestedProfile, organization,
 }
 
 func (s Service) FindAsset(ctx context.Context, requestedProfile, organization, reference string) (jumpserver.AssetDetail, error) {
-	profile, configured, err := s.resolveProfile(requestedProfile)
-	if err != nil {
-		return jumpserver.AssetDetail{}, err
-	}
-	if organization == "" {
-		organization = configured.Organization
-	}
-	api, err := s.client(ctx, profile, configured.URL, organization)
+	api, err := s.assetClient(ctx, requestedProfile, organization)
 	if err != nil {
 		return jumpserver.AssetDetail{}, err
 	}
@@ -93,6 +88,17 @@ func (s Service) GetAssetByID(ctx context.Context, requestedProfile, organizatio
 		return jumpserver.AssetDetail{}, fmt.Errorf("asset response ID does not match request")
 	}
 	return asset, nil
+}
+
+func (s Service) assetClient(ctx context.Context, requestedProfile, organization string) (API, error) {
+	profile, configured, err := s.resolveProfile(requestedProfile)
+	if err != nil {
+		return nil, err
+	}
+	if organization == "" {
+		organization = configured.Organization
+	}
+	return s.client(ctx, profile, configured.URL, organization)
 }
 
 func (s Service) resolveProfile(requested string) (string, projectconfig.Profile, error) {

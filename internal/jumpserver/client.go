@@ -68,7 +68,16 @@ func (c *Client) ListOrganizations(ctx context.Context) ([]Organization, error) 
 }
 
 func (c *Client) ListAssets(ctx context.Context, query AssetQuery) (AssetPage, error) {
+	var page AssetPage
+	err := c.doJSON(ctx, http.MethodGet, c.assetListPath(query, nil), nil, http.StatusOK, &page)
+	return page, err
+}
+
+func (c *Client) assetListPath(query AssetQuery, ids []string) string {
 	values := url.Values{}
+	if len(ids) > 0 {
+		values.Set("ids", strings.Join(ids, ","))
+	}
 	setIfNotEmpty(values, "type", query.Type)
 	setIfNotEmpty(values, "category", query.Category)
 	setIfNotEmpty(values, "search", query.Search)
@@ -86,11 +95,7 @@ func (c *Client) ListAssets(ctx context.Context, query AssetQuery) (AssetPage, e
 	if encoded := values.Encode(); encoded != "" {
 		requestPath += "?" + encoded
 	}
-	var page AssetPage
-	if err := c.doJSON(ctx, http.MethodGet, requestPath, nil, http.StatusOK, &page); err != nil {
-		return AssetPage{}, err
-	}
-	return page, nil
+	return requestPath
 }
 
 func (c *Client) GetAsset(ctx context.Context, id string) (AssetDetail, error) {

@@ -47,6 +47,7 @@ import { PageHeading } from './components/PageHeading'
 import { useTerminalFullscreen } from './model/useTerminalFullscreen'
 import { useTabShortcuts } from './model/useTabShortcuts'
 import { filterQuickAssets, useQuickSearch } from './model/useQuickSearch'
+import { syncAssetPages } from './model/syncAssetPages'
 import { DeveloperSettings } from './components/DeveloperSettings'
 import appIconURL from '../../build/appicon.svg'
 import type { TerminalActions } from './components/TerminalPane'
@@ -283,18 +284,8 @@ export default function App(props: AppProps) {
 function AppContent({ backend = wailsBackend }: AppProps) {
   const { showInfo, showWarning, showError } = useNotifications()
   const copyText = useCopyText()
-  const manualSync = useRef<{ profile: string; pending: Set<'organizations' | 'assets'>; failed: boolean; emptyOrganizations: boolean; hasOrganization: boolean } | null>(null)
-
-  function finishSyncPart(sync: typeof manualSync.current, part: 'organizations' | 'assets') {
-    if (!sync || manualSync.current !== sync) return
-    sync.pending.delete(part)
-    if (sync.pending.size) return
-    manualSync.current = null
-    if (sync.failed) return
-    if (sync.emptyOrganizations) showWarning(`${sync.profile} 同步完成，但没有可用的 Organization。`)
-    else if (!sync.hasOrganization) showInfo(`${sync.profile} Organization 同步成功，请选择 Organization 后查看资产。`)
-    else showInfo(`${sync.profile} 资产同步成功`)
-  }
+  const activeSync = useRef<AbortController | null>(null)
+  const [syncBusy, setSyncBusy] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null)
   const [workspace, setWorkspace] = useState<TabWorkspace>(emptyTabWorkspace)
@@ -312,11 +303,11 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   const [profile, setProfile] = useState('')
   const [organization, setOrganization] = useState('')
   const [organizations, setOrganizations] = useState<Organization[]>([])
-  const [organizationRefreshKey, setOrganizationRefreshKey] = useState(0)
   const [organizationsLoading, setOrganizationsLoading] = useState(false)
   const [assets, setAssets] = useState<AssetPage>({ count: 0, offset: 0, limit: pageSize, aliasCount: 0, results: [] })
   const [loadedAssets, setLoadedAssets] = useState<Asset[]>([])
   const [details, setDetails] = useState<Record<string, AssetDetail>>({})
+  const cacheGeneration = useRef(0)
   const getAssetForDisplay = useCallback<Backend['getAsset']>(request => {
     const cached = request.profile === profile && request.organization === organization && details[request.asset]
     return cached ? Promise.resolve(cached) : backend.getAsset(request)
@@ -415,7 +406,9 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   const preferences = bootstrap?.preferences
   const currentProfile = bootstrap?.profiles.find((item) => item.name === profile)
   const currentProfileLoggedIn = currentProfile?.auth.loggedIn === true
-  const syncingResources = refreshing || organizationsLoading
+  const syncingResources = refreshing || organizationsLoading || syncBusy
+  const visitedPages = useMemo(() => new Map<string, Set<number>>(), [backend, profile, organization, currentProfile?.url, currentProfileLoggedIn])
+  const syncedNavigation = useRef<{ history: typeof visitedPages; search: string; offset: number } | null>(null)
   const currentAuth = authPresentation(currentProfile?.auth)
   const selectedAsset = assets.results.find((asset) => asset.id === selectedAssetID) ?? assets.results[0]
   const selectedDetail = selectedAsset ? details[selectedAsset.id] : undefined
@@ -592,12 +585,13 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   }, [backend, workspace])
 
   useEffect(() => {
+    if (search.trim() === debouncedSearch) return
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search.trim())
       setOffset(0)
     }, 220)
     return () => window.clearTimeout(timer)
-  }, [search])
+  }, [search, debouncedSearch])
 
   useEffect(() => {
     setOrganizations([])
@@ -606,28 +600,35 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       return
     }
     let cancelled = false
-    const sync = manualSync.current
     setOrganizationsLoading(true)
     backend.listOrganizations(profile)
       .then((values) => {
         if (cancelled) return
         setOrganizations(values)
-        if (sync) sync.emptyOrganizations = values.length === 0
       })
       .catch((reason) => {
         if (cancelled) return
-        if (sync) sync.failed = true
         showError(errorMessage(reason))
       })
       .finally(() => {
         if (cancelled) return
         setOrganizationsLoading(false)
-        finishSyncPart(sync, 'organizations')
       })
-    return () => { cancelled = true; if (manualSync.current === sync) manualSync.current = null }
-  }, [backend, currentProfileLoggedIn, profile, currentProfile?.url, organizationRefreshKey])
+    return () => { cancelled = true }
+  }, [backend, currentProfileLoggedIn, profile, currentProfile?.url])
 
   useEffect(() => {
+    setSyncBusy(false)
+    return () => {
+      activeSync.current?.abort()
+      activeSync.current = null
+    }
+  }, [visitedPages, debouncedSearch, offset])
+
+  useEffect(() => {
+    const applied = syncedNavigation.current
+    syncedNavigation.current = null
+    if (applied?.history === visitedPages && applied.search === debouncedSearch && applied.offset === offset) return
     if (!profile || !organization || !currentProfileLoggedIn) {
       setAssets({ count: 0, offset: 0, limit: pageSize, aliasCount: 0, results: [] })
       setLoadedAssets([])
@@ -636,11 +637,13 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       return
     }
     let cancelled = false
-    const sync = manualSync.current
     setRefreshing(true)
     backend.listAssets({ profile, organization, search: debouncedSearch, offset, limit: pageSize })
       .then(async (page) => {
         if (cancelled) return
+        const offsets = visitedPages.get(debouncedSearch) ?? new Set<number>()
+        offsets.add(offset)
+        visitedPages.set(debouncedSearch, offsets)
         setAssets(page)
         // 搜索和翻页只改变资产页视图，快速连接保留当前上下文已加载的资产。
         setLoadedAssets((current) => !debouncedSearch && offset === 0 && page.results.length >= page.count
@@ -652,16 +655,14 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       })
       .catch((reason) => {
         if (cancelled) return
-        if (sync) sync.failed = true
         showError(errorMessage(reason))
       })
       .finally(() => {
         if (cancelled) return
         setRefreshing(false)
-        finishSyncPart(sync, 'assets')
       })
-    return () => { cancelled = true; if (manualSync.current === sync) manualSync.current = null }
-  }, [backend, currentProfileLoggedIn, debouncedSearch, offset, organization, profile, refreshKey])
+    return () => { cancelled = true }
+  }, [backend, currentProfileLoggedIn, debouncedSearch, offset, organization, profile, refreshKey, visitedPages])
 
   useEffect(() => {
     if (!profile || !organization || !currentProfileLoggedIn) return
@@ -747,7 +748,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
 
   const reportQuickError = useCallback((reason: unknown) => showError(errorMessage(reason)), [showError])
   useQuickSearch({
-    backend, profile, organization, site: currentProfile?.url,
+    backend, profile, organization, site: currentProfile?.url, generation: cacheGeneration.current,
     enabled: quickOpen && !!profile && !!organization && currentProfileLoggedIn,
     query: quickQuery, loaded: loadedAssets, setLoaded: setLoadedAssets,
     setDetails, setResults: setQuickResults, onError: reportQuickError,
@@ -784,19 +785,67 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     }
   }
 
-  function syncResources() {
-    if (syncingResources || !profile || !currentProfileLoggedIn) return
+  async function syncResources() {
+    if (activeSync.current || syncingResources || !profile || !currentProfileLoggedIn) return
     if (!organization && organizations.length > 0) {
       showWarning('请先选择 Organization，再同步资产。')
       return
     }
-    manualSync.current = {
-      profile,
-      pending: new Set([...(organizations.length === 0 ? ['organizations' as const] : []), ...(organization ? ['assets' as const] : [])]),
-      failed: false, emptyOrganizations: false, hasOrganization: !!organization,
+    const controller = new AbortController()
+    activeSync.current = controller
+    setSyncBusy(true)
+    try {
+      const request = { profile, organization, search: debouncedSearch, offset, limit: pageSize }
+      const cachedIDs = new Set([...loadedAssets.map(asset => asset.id), ...quickResults.map(asset => asset.id), ...Object.keys(details)])
+      const [orgs, result] = await Promise.all([
+        organizations.length ? organizations : backend.listOrganizations(profile),
+        organization ? syncAssetPages(backend, request, visitedPages, cachedIDs, controller.signal) : null,
+      ])
+      if (controller.signal.aborted) return
+      const auth = result ? await backend.getAuthStatus(profile) : null
+      if (controller.signal.aborted) return
+      setOrganizations(orgs)
+      if (result && auth) {
+        const { visible, assets: refreshed, removed, history } = result
+        visitedPages.clear()
+        for (const [search, offsets] of history) visitedPages.set(search, offsets)
+        setAssets(visible)
+        setLoadedAssets(current => {
+          const merged = new Map(current.map(asset => [asset.id, asset]))
+          for (const id of removed) merged.delete(id)
+          for (const [id, asset] of refreshed) merged.set(id, asset)
+          return Array.from(merged.values())
+        })
+        if (removed.size) {
+          cacheGeneration.current++
+          setDetails(current => Object.fromEntries(Object.entries(current).filter(([id]) => !removed.has(id))))
+          setDetailErrors(current => {
+            const next = { ...current }
+            for (const id of removed) delete next[`${profile}\0${organization}\0${id}`]
+            return next
+          })
+          setQuickResults(current => current.filter(asset => !removed.has(asset.id)))
+        }
+        setSelectedAssetID(current => visible.results.some(asset => asset.id === current) ? current : visible.results[0]?.id ?? '')
+        if (visible.offset !== offset) {
+          syncedNavigation.current = { history: visitedPages, search: debouncedSearch, offset: visible.offset }
+          setOffset(visible.offset)
+        }
+        setBootstrap(current => current && { ...current, profiles: current.profiles.map(item => item.name === profile ? { ...item, auth } : item) })
+        setLastSynced(new Date())
+      }
+      if (!orgs.length) showWarning(`${profile} 同步完成，但没有可用的 Organization。`)
+      else if (!organization) showInfo(`${profile} Organization 同步成功，请选择 Organization 后查看资产。`)
+      else showInfo(`${profile} 资产同步成功`)
+    } catch (reason) {
+      if (!controller.signal.aborted) showError(errorMessage(reason))
+      controller.abort()
+    } finally {
+      if (activeSync.current === controller) {
+        activeSync.current = null
+        setSyncBusy(false)
+      }
     }
-    if (organizations.length === 0) setOrganizationRefreshKey((value) => value + 1)
-    setRefreshKey((value) => value + 1)
   }
 
   async function addProfile(name: string, url: string) {
@@ -836,10 +885,11 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     if (cached) return cached
     const context = `${profile}\0${organization}`
     const key = `${context}\0${asset.id}`
+    const generation = cacheGeneration.current
     setDetailErrors((current) => { const next = { ...current }; delete next[key]; return next })
     try {
       const detail = await backend.getAsset({ profile, organization, asset: asset.id })
-      if (detailContext.current === context) setDetails((current) => ({ ...current, [detail.id]: detail }))
+      if (detailContext.current === context && cacheGeneration.current === generation) setDetails((current) => ({ ...current, [detail.id]: detail }))
       return detail
     } catch (reason) {
       setDetailErrors((current) => ({ ...current, [key]: errorMessage(reason) }))

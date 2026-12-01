@@ -31,6 +31,10 @@ func (a *desktopApp) ListAliases(profile, organization string) ([]desktopapp.Ali
 	return a.api.ListAliases(profile, organization)
 }
 
+func (a *desktopApp) ListAssetsByIDs(profile, organization string, ids []string) ([]desktopapp.AssetView, error) {
+	return a.api.ListAssetsByIDs(a.context(), profile, organization, ids)
+}
+
 func (a *desktopApp) QuickSearch(request desktopapp.QuickSearchRequest) ([]desktopapp.AssetView, error) {
 	return a.api.QuickSearch(a.context(), request)
 }

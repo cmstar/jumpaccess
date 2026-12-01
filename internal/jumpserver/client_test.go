@@ -51,6 +51,61 @@ func TestListAssetsSendsJumpServerHeadersAndDecodesFlexibleLabels(t *testing.T) 
 	}
 }
 
+func TestListAssetsByIDsCompletesFilteredPagesAndBatches(t *testing.T) {
+	ids := make([]string, 101)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("00000000-0000-0000-0000-%012d", i)
+	}
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/api/v1/perms/users/self/assets/" || q.Get("oid") != "org" || q.Has("search") {
+			t.Errorf("unexpected request: %v", r.URL)
+		}
+		calls++
+		switch calls {
+		case 1, 2:
+			if q.Get("ids") != strings.Join(ids[:100], ",") {
+				t.Error("unexpected batch")
+			}
+			if calls == 1 {
+				fmt.Fprintf(w, `{"count":2,"next":"next","results":[{"id":%q}]}`, ids[0])
+			} else {
+				if q.Get("offset") != "1" {
+					t.Error("expected second page")
+				}
+				fmt.Fprintf(w, `{"count":2,"results":[{"id":%q}]}`, ids[99])
+			}
+		case 3:
+			if q.Get("ids") != ids[100] {
+				t.Error("unexpected final batch")
+			}
+			fmt.Fprint(w, `{"count":0,"results":[]}`)
+		default:
+			t.Errorf("unexpected request %d", calls)
+		}
+	}))
+	defer server.Close()
+	client, _ := NewClient(server.URL, "test", "org", server.Client())
+	got, err := client.ListAssetsByIDs(context.Background(), ids)
+	if err != nil || len(got) != 2 || calls != 3 {
+		t.Fatalf("assets = %v calls = %d err = %v", got, calls, err)
+	}
+}
+
+func TestListAssetsByIDsRejectsUnconfirmedResults(t *testing.T) {
+	for _, body := range []string{`{}`, `{"count":0}`, `{"count":1,"results":[]}`, `{"count":1,"results":[{"id":"unexpected"}]}`} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
+			defer server.Close()
+			client, _ := NewClient(server.URL, "test", "org", server.Client())
+			if _, err := client.ListAssetsByIDs(context.Background(), []string{"00000000-0000-0000-0000-000000000001"}); err == nil {
+				t.Fatal("accepted incomplete or unfiltered response")
+			}
+		})
+	}
+}
+
 func TestGetAssetDecodesPermittedAccountsAndProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/perms/users/self/assets/asset-1/" {

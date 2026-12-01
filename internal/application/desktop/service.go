@@ -25,6 +25,7 @@ type AuthService interface {
 }
 
 type ResourceService interface {
+	ListAssetsByIDs(context.Context, string, string, []string) ([]jumpserver.Asset, error)
 	ListOrganizations(context.Context, string) ([]jumpserver.Organization, error)
 	ListAssets(context.Context, string, string, string, int, int) (jumpserver.AssetPage, error)
 	FindAsset(context.Context, string, string, string) (jumpserver.AssetDetail, error)
@@ -148,6 +149,22 @@ func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (Asse
 	return s.listAssets(ctx, request, true)
 }
 
+func (s Service) ListAssetsByIDs(ctx context.Context, profileName, organization string, ids []string) ([]AssetView, error) {
+	profileName, profile, organization, err := s.resolveContext(profileName, organization)
+	if err != nil {
+		return nil, err
+	}
+	assets, err := s.Resources.ListAssetsByIDs(ctx, profileName, organization, ids)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]AssetView, 0, len(assets))
+	for _, asset := range assets {
+		result = append(result, assetView(asset, aliasViews(profile.Aliases, organization, &asset)))
+	}
+	return result, nil
+}
+
 func (s Service) listAssets(ctx context.Context, request AssetListRequest, searchAliases bool) (AssetPage, error) {
 	profileName, profile, organization, err := s.resolveContext(request.Profile, request.Organization)
 	if err != nil {
@@ -164,7 +181,7 @@ func (s Service) listAssets(ctx context.Context, request AssetListRequest, searc
 		seen[asset.ID] = struct{}{}
 	}
 	query := strings.TrimSpace(request.Search)
-	if searchAliases && query != "" {
+	if searchAliases && query != "" && (request.Offset == 0 || request.Offset < page.Count) {
 		for name, alias := range profile.Aliases {
 			if !strings.Contains(strings.ToLower(name), strings.ToLower(query)) || !sameOrganization(alias.Organization, organization) {
 				continue
@@ -192,7 +209,7 @@ func (s Service) listAssets(ctx context.Context, request AssetListRequest, searc
 		results = append(results, assetView(asset, aliases))
 	}
 	count := page.Count
-	if minimum := request.Offset + len(results); count < minimum {
+	if minimum := request.Offset + len(results); len(results) > 0 && count < minimum {
 		count = minimum
 	}
 	return AssetPage{

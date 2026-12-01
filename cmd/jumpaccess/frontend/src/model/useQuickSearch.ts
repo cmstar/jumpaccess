@@ -20,6 +20,7 @@ interface SearchOptions {
   profile: string
   organization: string
   site?: string
+  generation: number
   enabled: boolean
   query: string
   loaded: Asset[]
@@ -66,12 +67,12 @@ function matchAliasTargets(aliases: Alias[], loaded: Asset[], needle: string, or
   return { targets, updated, hasMatches: matches.length > 0 }
 }
 
-export function useQuickSearch({ backend, profile, organization, site, enabled, query, loaded, setLoaded, setDetails, setResults, onError }: SearchOptions) {
+export function useQuickSearch({ backend, profile, organization, site, generation, enabled, query, loaded, setLoaded, setDetails, setResults, onError }: SearchOptions) {
   // 打开窗口时重新读取本地配置，输入变化时共享仍在途的同一目标查询。
   const session = useMemo(() => ({
     aliases: undefined as Promise<Alias[]> | undefined,
     pending: new Map<string, Promise<AssetDetail>>(),
-  }), [backend, enabled, profile, organization, site])
+  }), [backend, enabled, profile, organization, site, generation])
   const loadedRef = useRef(loaded)
   loadedRef.current = loaded
   const hasLoaded = loaded.length > 0
