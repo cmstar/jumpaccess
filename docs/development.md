@@ -75,7 +75,7 @@ internal/credential/# 私有文件凭据与原生凭据兼容适配
 internal/filelock/  # 多进程配置、凭据生命周期和主机信任锁
 internal/jumpserver/# JumpServer REST 与 client-url 协议客户端
 internal/oauth/     # OAuth Discovery、PKCE、callback 与 Token 协议
-internal/proxyconsole/ # Windows ProxyCommand 私有控制台脱离适配
+internal/proxyconsole/ # Windows ProxyCommand 控制台脱离与 Ctrl+C 处理
 internal/sshclient/ # 直接 SSH 客户端会话
 internal/sftpclient/# 独立 SFTP subsystem、路径映射与文件流
 internal/sshhostkey/# SSH gateway 主机密钥信任
@@ -167,7 +167,7 @@ docs/               # 长期项目知识
 - CLI 直接 SSH 会话在建连后立即复查本地 PTY 尺寸，并每 200ms 检查窗口、分屏或字号变化；只在有效尺寸变化时发送 SSH `window-change`，会话退出后停止。macOS 回归测试使用本地真实 PTY 和模拟 SSH 服务端覆盖放大、缩小和正常退出，不连接真实服务器。
 - `jumpctl proxy` 的 stdout 专用于 SSH 协议数据；日志、诊断和可操作错误只写 stderr。
 - Proxy 模式不得启动浏览器或请求交互选择。认证或目标解析失败时返回明确的非零退出码。
-- Windows 的 `proxy` 在连接准备和本地 SSH façade 握手期间保留 stderr；握手成功后，只有 stdin、stdout 均不是 Console 句柄且当前控制台仅附着 `jumpctl` 一个进程，才以 best-effort 调用 `FreeConsole`。共享终端、交互句柄或任何检查失败时保持附着；非 Windows 平台不执行该优化。
+- Windows 的 `proxy` 在连接准备和本地 SSH façade 握手期间保留 stderr。握手成功且确认 stdin、stdout 均已重定向后，代理尝试用 `FreeConsole` 脱离私有控制台。在共享控制台或脱离失败时，用 `SetConsoleCtrlHandler(NULL, TRUE)` 忽略本进程的 `CTRL_C_EVENT`，由外层 SSH 客户端传送按键。标准流仍连接终端或控制台检查失败时保留默认行为。
 - CLI 文档和代码使用通用 `ProxyCommand` 术语，不增加 Tabby 专用标志、配置字段或包。
 - 错误信息和日志不得包含 Token、密码、Cookie、私钥或完整敏感响应。
 

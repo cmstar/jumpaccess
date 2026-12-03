@@ -129,7 +129,7 @@ func run() int {
 			transport := stdioconn.New(os.Stdin, os.Stdout, nil)
 			return (sshproxy.Server{
 				OnConnected: func() {
-					proxyconsole.DetachPrivateProxy(os.Stdin, os.Stdout)
+					proxyconsole.ConfigureSession(os.Stdin, os.Stdout)
 				},
 			}).Run(ctx, transport, signer, upstream)
 		},

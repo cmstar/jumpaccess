@@ -9,18 +9,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestDetachPrivateProxyDetachesRedirectedPrivateConsole(t *testing.T) {
+func TestConfigureSessionDetachesRedirectedPrivateConsole(t *testing.T) {
 	api := &fakeConsoleAPI{processCount: 1}
 
-	if !detachPrivateProxy(api, [2]windows.Handle{1, 2}) {
-		t.Fatal("detachPrivateProxy = false, want true")
-	}
-	if api.freeCalls != 1 {
-		t.Fatalf("FreeConsole calls = %d, want 1", api.freeCalls)
+	configureSession(api, [2]windows.Handle{1, 2})
+	if api.freeCalls != 1 || api.ignoreCtrlCCalls != 0 {
+		t.Fatalf("FreeConsole = %d, IgnoreCtrlC = %d, want 1, 0", api.freeCalls, api.ignoreCtrlCCalls)
 	}
 }
 
-func TestDetachPrivateProxyRequiresRedirectedTransportHandles(t *testing.T) {
+func TestConfigureSessionRequiresRedirectedTransportHandles(t *testing.T) {
 	for index, name := range []string{"stdin", "stdout"} {
 		consoleHandle := windows.Handle(index + 1)
 		t.Run(name, func(t *testing.T) {
@@ -30,28 +28,25 @@ func TestDetachPrivateProxyRequiresRedirectedTransportHandles(t *testing.T) {
 			}
 			api.consoleHandles[consoleHandle] = true
 
-			if detachPrivateProxy(api, [2]windows.Handle{1, 2}) {
-				t.Fatal("detachPrivateProxy = true, want false")
-			}
-			if api.freeCalls != 0 {
-				t.Fatalf("FreeConsole calls = %d, want 0", api.freeCalls)
+			configureSession(api, [2]windows.Handle{1, 2})
+			if api.freeCalls != 0 || api.ignoreCtrlCCalls != 0 {
+				t.Fatalf("FreeConsole = %d, IgnoreCtrlC = %d, want 0, 0", api.freeCalls, api.ignoreCtrlCCalls)
 			}
 		})
 	}
 }
 
-func TestDetachPrivateProxyLeavesSharedConsoleAttached(t *testing.T) {
-	api := &fakeConsoleAPI{processCount: 2}
+func TestConnectedProxyIgnoresConsoleCtrlCWithSharedConsole(t *testing.T) {
+	api := &fakeConsoleAPI{processCount: 3}
 
-	if detachPrivateProxy(api, [2]windows.Handle{1, 2}) {
-		t.Fatal("detachPrivateProxy = true, want false")
-	}
-	if api.freeCalls != 0 {
-		t.Fatalf("FreeConsole calls = %d, want 0", api.freeCalls)
+	configureSession(api, [2]windows.Handle{1, 2})
+
+	if api.freeCalls != 0 || api.ignoreCtrlCCalls != 1 {
+		t.Fatalf("FreeConsole = %d, IgnoreCtrlC = %d, want 0, 1", api.freeCalls, api.ignoreCtrlCCalls)
 	}
 }
 
-func TestDetachPrivateProxyFailsClosedWhenInspectionFails(t *testing.T) {
+func TestConfigureSessionDoesNothingWhenInspectionFails(t *testing.T) {
 	tests := []struct {
 		name string
 		api  *fakeConsoleAPI
@@ -70,30 +65,41 @@ func TestDetachPrivateProxyFailsClosedWhenInspectionFails(t *testing.T) {
 			},
 		},
 		{
-			name: "detach",
-			api: &fakeConsoleAPI{
-				processCount: 1,
-				freeErr:      errors.New("detach console"),
-			},
+			name: "no console",
+			api:  &fakeConsoleAPI{},
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if detachPrivateProxy(test.api, [2]windows.Handle{1, 2}) {
-				t.Fatal("detachPrivateProxy = true, want false")
+			configureSession(test.api, [2]windows.Handle{1, 2})
+			if test.api.freeCalls != 0 || test.api.ignoreCtrlCCalls != 0 {
+				t.Fatalf("FreeConsole = %d, IgnoreCtrlC = %d, want 0, 0", test.api.freeCalls, test.api.ignoreCtrlCCalls)
 			}
 		})
 	}
 }
 
+func TestConfigureSessionIgnoresCtrlCIfDetachFails(t *testing.T) {
+	api := &fakeConsoleAPI{processCount: 1, freeErr: errors.New("detach console")}
+	configureSession(api, [2]windows.Handle{1, 2})
+	if api.freeCalls != 1 || api.ignoreCtrlCCalls != 1 {
+		t.Fatalf("FreeConsole = %d, IgnoreCtrlC = %d, want 1, 1", api.freeCalls, api.ignoreCtrlCCalls)
+	}
+}
+
 type fakeConsoleAPI struct {
-	consoleHandles  map[windows.Handle]bool
-	inspectErr      error
-	processCount    uint32
-	processCountErr error
-	freeErr         error
-	freeCalls       int
+	consoleHandles   map[windows.Handle]bool
+	inspectErr       error
+	processCount     uint32
+	processCountErr  error
+	freeErr          error
+	freeCalls        int
+	ignoreCtrlCCalls int
+}
+
+func (f *fakeConsoleAPI) IgnoreCtrlC() {
+	f.ignoreCtrlCCalls++
 }
 
 func (f *fakeConsoleAPI) ProcessCount() (uint32, error) {
