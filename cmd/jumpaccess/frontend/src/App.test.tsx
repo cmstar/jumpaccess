@@ -1795,6 +1795,49 @@ test('从资产连接且存在多个账号时要求明确选择', async () => {
   })))
 })
 
+test.each(['SSH', 'SFTP'] as const)('发起 %s 连接前刷新详情，用新的唯一账号连接并更新资产面板', async (protocol) => {
+  const [oldAccount, newAccount] = assetDetail.accounts
+  const detail = { ...assetDetail, protocols: [{ name: 'ssh', port: 22 }, { name: 'sftp', port: 22 }] }
+  const getAsset = vi.fn().mockResolvedValue({ ...detail, accounts: [oldAccount] })
+  const backend = makeBackend({ getAsset })
+  render(<App backend={backend} />)
+  const pane = within(await screen.findByRole('complementary', { name: '资产详情' }))
+  expect(await pane.findByText(oldAccount.username, { selector: 'strong' })).toBeVisible()
+  getAsset.mockResolvedValue({ ...detail, accounts: [newAccount] })
+
+  await userEvent.click(screen.getByRole('button', { name: `prod-web-01：连接 ${protocol}` }))
+  const start = protocol === 'SSH' ? backend.startSSHSession : backend.startSFTPSession
+  await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ account: newAccount.id })))
+  await userEvent.click(screen.getByRole('tab', { name: '资产' }))
+  const updated = within(screen.getByRole('complementary', { name: '资产详情' }))
+  expect(updated.getByText(newAccount.username, { selector: 'strong' })).toBeVisible()
+  expect(updated.queryByText(oldAccount.username, { selector: 'strong' })).not.toBeInTheDocument()
+})
+
+test('未绑定账号的别名在连接前从唯一账号变成多个时用新列表询问', async () => {
+  const getAsset = vi.fn().mockResolvedValue({ ...assetDetail, accounts: [assetDetail.accounts[0]] })
+  const backend = makeBackend({ getAsset })
+  render(<App backend={backend} />)
+  const connect = await screen.findByRole('button', { name: '使用 web-any 连接' })
+  getAsset.mockResolvedValue(assetDetail)
+  await userEvent.click(connect)
+  const dialog = within(await screen.findByRole('dialog', { name: '选择连接账号' }))
+  expect(backend.startSSHSession).not.toHaveBeenCalled()
+  await userEvent.click(dialog.getByRole('button', { name: /ops/ }))
+  expect(backend.startSSHSession).toHaveBeenCalledWith(expect.objectContaining({ target: 'web-any', account: 'account-2' }))
+})
+
+test('连接前刷新详情失败时报告原因，停止使用旧账号', async () => {
+  const getAsset = vi.fn().mockResolvedValue({ ...assetDetail, accounts: [assetDetail.accounts[0]] })
+  const backend = makeBackend({ getAsset })
+  render(<App backend={backend} />)
+  const connect = await screen.findByRole('button', { name: 'prod-web-01：连接 SSH' })
+  getAsset.mockRejectedValue(new Error('无法读取最新授权'))
+  await userEvent.click(connect)
+  expect(await screen.findByText('无法读取最新授权')).toBeVisible()
+  expect(backend.startSSHSession).not.toHaveBeenCalled()
+})
+
 test('设置主题会持久化 GUI 独有偏好，许可证位于关于栏', async () => {
   const backend = makeBackend()
   const user = userEvent.setup()
@@ -2739,7 +2782,7 @@ test('快速连接复用资产页已有数据并在本地筛选', async () => {
   expect(backend.quickSearch).not.toHaveBeenCalled()
 })
 
-test('快速连接按本地别名补查未加载资产，同一目标只查一次并复用到下次连接', async () => {
+test('快速连接按别名搜索时复用同一目标的补查结果，每次发起连接时重读详情', async () => {
   const id = '837ec401-ebd6-47f3-b594-b9916ec08e9f'
   const aliases = ['production-db', 'production-db-admin'].map(name => ({
     name, asset: id, account: 'account-1', organization: 'org-1',
@@ -2761,10 +2804,12 @@ test('快速连接按本地别名补查未加载资产，同一目标只查一�
     await user.clear(search)
     await user.type(search, query)
     if (index === 0) expect(await dialog.findByText('production-web')).toBeInTheDocument()
-    await user.click(await dialog.findByText('production-db-admin'))
+    const match = await dialog.findByText('production-db-admin')
+    expect(getAsset.mock.calls.filter(([request]) => request.asset === id)).toHaveLength(index + 1)
+    await user.click(match)
     await waitFor(() => expect(backend.startSSHSession).toHaveBeenCalledTimes(index + 1))
   }
-  expect(getAsset.mock.calls.filter(([request]) => request.asset === id)).toHaveLength(1)
+  expect(getAsset.mock.calls.filter(([request]) => request.asset === id)).toHaveLength(3)
   expect(backend.quickSearch).not.toHaveBeenCalled()
   expect(backend.listAssets).toHaveBeenCalledTimes(1)
 })

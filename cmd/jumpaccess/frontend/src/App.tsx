@@ -108,7 +108,8 @@ const TerminalPreview = lazy(() => import('./components/TerminalPreview').then((
 
 interface PendingConnection {
   protocol: 'ssh' | 'sftp'
-  asset: Asset
+  asset: AssetDetail
+  organization: string
   target: string
   alias: string
 }
@@ -684,7 +685,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
         if (cancelled) return
         setDetails((current) => {
           const next = { ...current }
-          results.forEach((result) => { if (result.status === 'fulfilled') next[result.value.id] = result.value })
+          results.forEach((result) => { if (result.status === 'fulfilled') next[result.value.id] ??= result.value })
           return next
         })
         setDetailErrors((current) => {
@@ -887,15 +888,18 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   }
 
   async function ensureDetail(asset: Asset): Promise<AssetDetail> {
-    const cached = details[asset.id]
-    if (cached) return cached
+    return details[asset.id] ?? refreshDetail(asset)
+  }
+
+  async function refreshDetail(asset: Asset, requestedOrganization = organization): Promise<AssetDetail> {
     const context = `${profile}\0${organization}`
     const key = `${context}\0${asset.id}`
     const generation = cacheGeneration.current
     setDetailErrors((current) => { const next = { ...current }; delete next[key]; return next })
     try {
-      const detail = await backend.getAsset({ profile, organization, asset: asset.id })
-      if (detailContext.current === context && cacheGeneration.current === generation) setDetails((current) => ({ ...current, [detail.id]: detail }))
+      const detail = await backend.getAsset({ profile, organization: requestedOrganization, asset: asset.id })
+      if (detailContext.current !== context || cacheGeneration.current !== generation) throw new Error('资产范围已变化，请重新选择资产。')
+      setDetails((current) => ({ ...current, [detail.id]: detail }))
       return detail
     } catch (reason) {
       setDetailErrors((current) => ({ ...current, [key]: errorMessage(reason) }))
@@ -903,40 +907,33 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     }
   }
 
-  async function connectAsset(asset: Asset, protocol: 'ssh' | 'sftp' = 'ssh') {
+  async function connectAsset(asset: Asset, protocol: 'ssh' | 'sftp' = 'ssh', alias?: Alias) {
     await run(async () => {
-      const detail = await ensureDetail(asset)
+      const connectionOrg = protocol === 'sftp' && alias?.organization ? alias.organization : organization
+      const detail = await refreshDetail(asset, connectionOrg)
       if (!supportsProtocol(detail, protocol)) throw new Error(`该资产未授权 ${protocol.toUpperCase()} 协议。`)
-      if (detail.accounts.length === 0) throw new Error(`该资产没有可用于 ${protocol.toUpperCase()} 的账号。`)
-      if (detail.accounts.length === 1) {
-        await startConnection(asset, asset.id, '', detail.accounts[0].id || detail.accounts[0].username, protocol)
-        return
-      }
-      setPendingConnection({ asset, target: asset.id, alias: '', protocol })
-    })
-  }
-
-  async function connectAlias(asset: Asset, alias: Alias, protocol: 'ssh' | 'sftp' = 'ssh') {
-    await run(async () => {
-      const detail = await ensureDetail(asset)
-      if (!supportsProtocol(detail, protocol)) throw new Error(`该资产未授权 ${protocol.toUpperCase()} 协议。`)
-      if (alias.account) {
-        await startConnection(asset, alias.name, alias.name, alias.account, protocol)
+      const connection = { asset: detail, organization: connectionOrg, target: alias?.name ?? asset.id, alias: alias?.name ?? '', protocol }
+      if (alias?.account) {
+        await startConnection(connection, alias.account)
         return
       }
       if (detail.accounts.length === 0) throw new Error(`该资产没有可用于 ${protocol.toUpperCase()} 的账号。`)
       if (detail.accounts.length === 1) {
-        await startConnection(asset, alias.name, alias.name, detail.accounts[0].id || detail.accounts[0].username, protocol)
+        await startConnection(connection, detail.accounts[0].id || detail.accounts[0].username)
         return
       }
-      setPendingConnection({ asset, target: alias.name, alias: alias.name, protocol })
+      setPendingConnection(connection)
     })
   }
 
-  async function startConnection(asset: Asset, target: string, alias: string, account: string, protocol: 'ssh' | 'sftp' = 'ssh') {
+  function connectAlias(asset: Asset, alias: Alias, protocol: 'ssh' | 'sftp' = 'ssh') {
+    return connectAsset(asset, protocol, alias)
+  }
+
+  async function startConnection({ asset, target, alias, protocol, organization }: PendingConnection, account: string) {
     const descriptor: SSHDescriptor = {
       profile,
-      organization: protocol === 'sftp' && alias ? asset.aliases.find((item) => item.name === alias)?.organization || organization : organization,
+      organization,
       target,
       alias,
       assetID: asset.id,
@@ -946,8 +943,10 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     if (protocol === 'sftp' && focusPendingSFTP(descriptor)) return
     const tabID = newSSHTabID()
     dispatchTabs({ type: protocol === 'ssh' ? 'open-ssh' : 'open-sftp', id: tabID, descriptor })
-    if (protocol === 'ssh') await beginSSHConnection(tabID, descriptor, false)
-    else await beginSFTPConnection(tabID, descriptor)
+    if (protocol === 'ssh') {
+      setSSHSFTPSupport((current) => ({ ...current, [tabID]: supportsProtocol(asset, 'sftp') }))
+      await beginSSHConnection(tabID, descriptor, false)
+    } else await beginSFTPConnection(tabID, descriptor)
     void syncProfileAuth(profile).catch((reason) => showError(errorMessage(reason)))
     setPendingConnection(null)
     setQuickOpen(false)
@@ -1029,10 +1028,11 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   }
 
   async function beginSSHConnection(tabID: string, descriptor: SSHDescriptor, reconnecting: boolean) {
-    const request = { profile: descriptor.profile, organization: descriptor.organization, asset: descriptor.assetID || descriptor.target }
-    void (reconnecting ? backend.getAsset(request) : getAssetForDisplay(request))
-      .then((detail) => setSSHSFTPSupport((current) => ({ ...current, [tabID]: supportsProtocol(detail, 'sftp') })))
-      .catch(() => setSSHSFTPSupport((current) => ({ ...current, [tabID]: false })))
+    if (reconnecting) {
+      void backend.getAsset({ profile: descriptor.profile, organization: descriptor.organization, asset: descriptor.assetID || descriptor.target })
+        .then((detail) => setSSHSFTPSupport((current) => ({ ...current, [tabID]: supportsProtocol(detail, 'sftp') })))
+        .catch(() => setSSHSFTPSupport((current) => ({ ...current, [tabID]: false })))
+    }
     const attempt = Symbol(tabID)
     connectionAttempts.current.set(tabID, attempt)
     dispatchTabs({ type: 'begin-connection', tabID, reconnecting })
@@ -1350,7 +1350,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       {aliasAsset ? <AliasDialog asset={aliasAsset} detail={details[aliasAsset.id]} onCancel={() => setAliasAsset(null)} onEnsure={() => ensureDetail(aliasAsset)} onSave={(name, account) => void createAliasForAsset(aliasAsset, name, account)} /> : null}
       {aliasEditor ? <EditAliasDialog alias={aliasEditor.alias} asset={aliasEditor.asset} onCancel={() => setAliasEditor(null)} onSave={(name) => void renameAliasForAsset(aliasEditor.alias, name)} /> : null}
       {pendingAliasDeletion ? <DeleteAliasDialog alias={pendingAliasDeletion} onCancel={() => setPendingAliasDeletion(null)} onConfirm={() => void deleteAlias(pendingAliasDeletion)} /> : null}
-      {pendingConnection ? <AccountDialog asset={pendingConnection.asset} accounts={details[pendingConnection.asset.id]?.accounts ?? []} onCancel={() => setPendingConnection(null)} onChoose={(account) => void run(() => startConnection(pendingConnection.asset, pendingConnection.target, pendingConnection.alias, account.id || account.username, pendingConnection.protocol))} /> : null}
+      {pendingConnection ? <AccountDialog asset={pendingConnection.asset} accounts={pendingConnection.asset.accounts} onCancel={() => setPendingConnection(null)} onChoose={(account) => void run(() => startConnection(pendingConnection, account.id || account.username))} /> : null}
       {quickOpen && !pendingConnection ? <QuickConnectDialog assets={displayedQuickResults} details={details} detailError={(asset) => detailErrors[`${profile}\0${organization}\0${asset.id}`]} onRetry={(asset) => run(async () => { await ensureDetail(asset) })} onCancel={() => { setQuickOpen(false); setQuickQuery('') }} onConnectAsset={connectAsset} onConnectAlias={connectAlias} query={quickQuery} setQuery={setQuickQuery} /> : null}
       {profileDialog ? <ProfileDialog onCancel={() => setProfileDialog(false)} onSave={addProfile} /> : null}
       {editingProfile ? <EditProfileDialog profile={editingProfile} onCancel={() => setEditingProfile(null)} onSave={(url) => updateProfileURL(editingProfile, url)} /> : null}
