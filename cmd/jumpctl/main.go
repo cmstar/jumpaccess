@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 
 	jumpaccess "github.com/cmstar/jumpaccess"
 	"github.com/cmstar/jumpaccess/internal/appdir"
@@ -26,6 +28,19 @@ import (
 )
 
 var version = "dev"
+
+var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+func resolveVersion(injected string, info *debug.BuildInfo) string {
+	if injected != "dev" {
+		return injected
+	}
+	// 本地构建也可能带有 Git 标签，但主模块没有校验和。
+	if info == nil || info.Main.Sum == "" || !releaseVersion.MatchString(info.Main.Version) {
+		return "dev"
+	}
+	return info.Main.Version[1:]
+}
 
 func main() {
 	os.Exit(run())
@@ -60,8 +75,9 @@ func run() int {
 			Output:      os.Stderr,
 		}).Login(ctx, site)
 	}
+	buildInfo, _ := debug.ReadBuildInfo()
 	command := cli.NewRoot(cli.Dependencies{
-		Version:     version,
+		Version:     resolveVersion(version, buildInfo),
 		Licenses:    jumpaccess.Licenses(),
 		ConfigPath:  core.ConfigPath,
 		Store:       core.Store,

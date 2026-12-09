@@ -45,10 +45,12 @@ jumpctl ssh web
 
 | 命令 | 作用 |
 | --- | --- |
-| `jumpctl version` | 输出程序版本 |
+| `jumpctl version` | 输出 `jumpctl <版本号>`，版本号省略前导 `v`。本地开发构建输出 `jumpctl dev` |
 | `jumpctl licenses` | 输出内嵌的 JumpAccess MIT 许可证和第三方软件许可材料；`license` 是同义命令 |
 | `jumpctl help [command]` | 查看帮助 |
 | `jumpctl completion <shell>` | 生成 bash、zsh、fish 或 PowerShell completion |
+
+发布包使用构建时写入的版本号，包括预发布后缀。通过 `go install github.com/cmstar/jumpaccess/cmd/jumpctl@latest` 或指定版本安装时，仅正式版模块（`vX.Y.Z`）显示对应版本号。直接从本地源码构建时，即使检出正式版标签，默认也显示 `dev`。
 
 ## 配置、Profile 与 Alias
 

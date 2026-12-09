@@ -274,6 +274,8 @@ macOS GUI 的原生检查与 Universal 发布构建通过 `-extld` 使用 `scrip
 
 源码中的 CLI/GUI `version` 保持为 `dev`，`wails.json` 的 `info.productVersion` 只作为开发占位值。发布工作流从标签移除前导 `v`，通过 `-ldflags "-X main.version=<version>"` 注入程序版本，并调用 `scripts/set-wails-version.mjs` 在 runner 临时工作副本中写入仅含 `X.Y.Z` 的平台元数据版本。该临时改动不会提交或推回仓库。
 
+CLI 优先使用注入版本。未注入时，`jumpctl version` 通过 `runtime/debug.ReadBuildInfo` 读取主模块信息，仅在 `Main.Sum` 非空且 `Main.Version` 为正式版 `vX.Y.Z` 时显示去掉前导 `v` 的版本号。这样可以识别 `go install` 安装的正式版，同时让本地源码构建保持 `dev`，即使 Go 从 Git 标签推导出了正式版本号。
+
 Release Notes 由 `scripts/release-notes.mjs` 统一生成。本机预览与工作流使用相同基准规则：候选版本来自成功发布、非草稿的 GitHub Releases，且对应标签必须在目标提交的历史中可达、语义版本低于目标。正式版选最高的较低正式版；非正式版先选相同 `X.Y.Z` 中最高的较低非正式版，没有时选最高的较低正式版；无基准时使用完整历史。不能仅按 Git 标签距离或发布时间选择基准，也不能把发布失败留下的标签当作已发布版本。
 
 逐版本正文由维护者或 Agent 根据真实差异归纳用户可见的最终变化，不逐条复制开发提交；详见[发布说明目录](releases/README.md)。Conventional Commits 仅作缺少正文时的回退，仍识别 `feat`、`fix`、`perf`、`refactor`、`docs`、`build`、`ci`、`test`、`chore` 以及 `!`/`BREAKING CHANGE`，提交说明继续沿用现有格式。当前机制不在 Actions 中调用模型；Agent 在推送标签前完成正文并纳入标签对应提交，Actions 负责验证、构建和发布。

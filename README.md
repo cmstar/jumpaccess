@@ -95,6 +95,8 @@ go install ./cmd/jumpctl
 jumpctl version
 ```
 
+从发布页下载或通过 `go install` 安装正式版时，输出形如 `jumpctl 1.2.3`。在本地源码目录执行 `go install ./cmd/jumpctl` 时，输出为 `jumpctl dev`。
+
 ## 下载 GUI 客户端 jumpaccess
 
 在 [发布页](https://github.com/cmstar/jumpaccess/releases) 下载对应版本的客户端。
