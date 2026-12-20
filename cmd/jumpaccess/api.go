@@ -9,6 +9,7 @@ import (
 	"github.com/cmstar/jumpaccess/internal/guiconfig"
 	"github.com/cmstar/jumpaccess/internal/systemfont"
 	"github.com/cmstar/jumpaccess/internal/systemopen"
+	"github.com/cmstar/jumpaccess/internal/tags"
 )
 
 func (a *desktopApp) Bootstrap() (desktopapp.BootstrapState, error) {
@@ -17,6 +18,14 @@ func (a *desktopApp) Bootstrap() (desktopapp.BootstrapState, error) {
 
 func (a *desktopApp) ListOrganizations(profile string) ([]desktopapp.OrganizationView, error) {
 	return a.api.ListOrganizations(a.context(), profile)
+}
+
+func (a *desktopApp) ListTags() (tags.Catalog, error) {
+	return a.api.ListTags()
+}
+
+func (a *desktopApp) ChangeTag(change tags.Change) (tags.Catalog, error) {
+	return a.api.ChangeTag(a.context(), change)
 }
 
 func (a *desktopApp) ListAssets(request desktopapp.AssetListRequest) (desktopapp.AssetPage, error) {

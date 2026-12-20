@@ -160,7 +160,7 @@ func TestListAssetsSearchesAliasesAndMergesWithoutDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resources.lastSearch != "production" {
+	if resources.lastSearch != "" {
 		t.Fatalf("remote search = %q", resources.lastSearch)
 	}
 	if got.Count != 1 || len(got.Results) != 1 || got.Results[0].ID != "asset-1" {
@@ -173,9 +173,9 @@ func TestListAssetsSearchesAliasesAndMergesWithoutDuplicates(t *testing.T) {
 		t.Fatalf("AliasCount = %d, want organization total 2", got.AliasCount)
 	}
 	resources.lookups = nil
-	_, err = service.QuickSearch(context.Background(), QuickSearchRequest{Query: "production", SkipAliasLookup: true})
-	if err != nil || resources.lastSearch != "production" || len(resources.lookups) != 0 {
-		t.Fatalf("text-only quick search = %q, lookups = %v, err = %v", resources.lastSearch, resources.lookups, err)
+	results, err := service.QuickSearch(context.Background(), QuickSearchRequest{Query: "production"})
+	if err != nil || resources.lastSearch != "" || len(resources.lookups) != 0 || len(results) != 1 {
+		t.Fatalf("quick search = %q, lookups = %v, err = %v", resources.lastSearch, resources.lookups, err)
 	}
 }
 

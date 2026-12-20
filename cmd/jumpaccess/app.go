@@ -21,6 +21,7 @@ import (
 	"github.com/cmstar/jumpaccess/internal/sshclient"
 	"github.com/cmstar/jumpaccess/internal/sshhostkey"
 	"github.com/cmstar/jumpaccess/internal/systemopen"
+	"github.com/cmstar/jumpaccess/internal/tags"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/crypto/ssh"
 )
@@ -143,6 +144,7 @@ func newDesktopApp(rootDir string) (*desktopApp, error) {
 			Licenses:    jumpaccess.Licenses(),
 			Login:       login,
 			Config:      core.Store,
+			Tags:        tags.ForConfig(core.Store.Path),
 			Auth:        core.Auth,
 			Resources:   core.Resources,
 			Settings:    core.Settings,

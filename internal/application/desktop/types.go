@@ -90,11 +90,10 @@ type AssetDetailView struct {
 }
 
 type QuickSearchRequest struct {
-	Profile         string `json:"profile"`
-	Organization    string `json:"organization"`
-	Query           string `json:"query"`
-	Limit           int    `json:"limit"`
-	SkipAliasLookup bool   `json:"skipAliasLookup,omitempty"`
+	Profile      string `json:"profile"`
+	Organization string `json:"organization"`
+	Query        string `json:"query"`
+	Limit        int    `json:"limit"`
 }
 
 type CreateAliasRequest struct {

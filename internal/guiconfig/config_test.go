@@ -183,6 +183,18 @@ func TestDecodeAcceptsPersistedWorkspaceTabs(t *testing.T) {
 	}
 }
 
+func TestTagsWorkspaceSingleton(t *testing.T) {
+	cfg := Default()
+	cfg.Workspace = Workspace{ActiveTabID: "system:tags", Tabs: []WorkspaceTab{{ID: "system:tags", Type: "tags"}}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Workspace.Tabs = append(cfg.Workspace.Tabs, WorkspaceTab{ID: "other", Type: "tags"})
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("标签管理必须为单例 Tab")
+	}
+}
+
 func TestMCPWorkspaceSingleton(t *testing.T) {
 	cfg := Default()
 	cfg.Workspace = Workspace{ActiveTabID: "system:mcp", Tabs: []WorkspaceTab{{ID: "system:mcp", Type: "mcp"}}}

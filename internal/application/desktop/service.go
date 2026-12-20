@@ -7,14 +7,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cmstar/jumpaccess/internal/application/assetquery"
 	authapp "github.com/cmstar/jumpaccess/internal/application/auth"
 	connectapp "github.com/cmstar/jumpaccess/internal/application/connect"
 	projectconfig "github.com/cmstar/jumpaccess/internal/config"
 	"github.com/cmstar/jumpaccess/internal/guiconfig"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 )
 
-const allOrganizationsID = "00000000-0000-0000-0000-000000000000"
+const allOrganizationsID = assetquery.AllOrganizations
 
 type ConfigLoader interface {
 	Load() (projectconfig.Config, error)
@@ -28,6 +30,7 @@ type ResourceService interface {
 	ListAssetsByIDs(context.Context, string, string, []string) ([]jumpserver.Asset, error)
 	ListOrganizations(context.Context, string) ([]jumpserver.Organization, error)
 	ListAssets(context.Context, string, string, string, int, int) (jumpserver.AssetPage, error)
+	GetAssetByID(context.Context, string, string, string) (jumpserver.AssetDetail, error)
 	FindAsset(context.Context, string, string, string) (jumpserver.AssetDetail, error)
 }
 
@@ -58,6 +61,7 @@ type Service struct {
 	Resources   ResourceService
 	Settings    SettingsService
 	Preferences PreferenceStore
+	Tags        tags.Store
 }
 
 func (s Service) StartLogin(ctx context.Context, profile string) (LoginAttempt, error) {
@@ -145,10 +149,6 @@ func (s Service) ListOrganizations(ctx context.Context, profile string) ([]Organ
 	return result, nil
 }
 
-func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (AssetPage, error) {
-	return s.listAssets(ctx, request, true)
-}
-
 func (s Service) ListAssetsByIDs(ctx context.Context, profileName, organization string, ids []string) ([]AssetView, error) {
 	profileName, profile, organization, err := s.resolveContext(profileName, organization)
 	if err != nil {
@@ -165,55 +165,35 @@ func (s Service) ListAssetsByIDs(ctx context.Context, profileName, organization 
 	return result, nil
 }
 
-func (s Service) listAssets(ctx context.Context, request AssetListRequest, searchAliases bool) (AssetPage, error) {
+func (s Service) ListAssets(ctx context.Context, request AssetListRequest) (AssetPage, error) {
 	profileName, profile, organization, err := s.resolveContext(request.Profile, request.Organization)
 	if err != nil {
 		return AssetPage{}, err
 	}
-	page, err := s.Resources.ListAssets(ctx, profileName, organization, request.Search, request.Offset, request.Limit)
+	var catalog tags.Catalog
+	if strings.TrimSpace(request.Search) != "" {
+		catalog, err = s.Tags.Load()
+		if err != nil {
+			return AssetPage{}, err
+		}
+	}
+	page, err := assetquery.List(ctx, s.Resources, profileName, organization, request.Search, request.Offset, request.Limit, profile.Aliases, catalog)
 	if err != nil {
 		return AssetPage{}, err
 	}
-	assets := make([]jumpserver.Asset, 0, len(page.Results))
-	assets = append(assets, page.Results...)
-	seen := make(map[string]struct{}, len(assets))
-	for _, asset := range assets {
-		seen[asset.ID] = struct{}{}
-	}
-	query := strings.TrimSpace(request.Search)
-	if searchAliases && query != "" && (request.Offset == 0 || request.Offset < page.Count) {
-		for name, alias := range profile.Aliases {
-			if !strings.Contains(strings.ToLower(name), strings.ToLower(query)) || !sameOrganization(alias.Organization, organization) {
-				continue
-			}
-			detail, findErr := s.Resources.FindAsset(ctx, profileName, organizationForAlias(alias, organization), alias.Asset)
-			if findErr != nil {
-				return AssetPage{}, findErr
-			}
-			if _, exists := seen[detail.ID]; exists {
-				continue
-			}
-			seen[detail.ID] = struct{}{}
-			assets = append(assets, detail.Asset)
-		}
-	}
-	results := make([]AssetView, 0, len(assets))
+	results := make([]AssetView, 0, len(page.Results))
 	aliasCount := 0
 	for _, alias := range profile.Aliases {
-		if sameOrganization(alias.Organization, organization) {
+		if assetquery.SameOrganization(alias.Organization, organization) {
 			aliasCount++
 		}
 	}
-	for _, asset := range assets {
+	for _, asset := range page.Results {
 		aliases := aliasViews(profile.Aliases, organization, &asset)
 		results = append(results, assetView(asset, aliases))
 	}
-	count := page.Count
-	if minimum := request.Offset + len(results); len(results) > 0 && count < minimum {
-		count = minimum
-	}
 	return AssetPage{
-		Count:      count,
+		Count:      page.Count,
 		Offset:     request.Offset,
 		Limit:      request.Limit,
 		AliasCount: aliasCount,
@@ -276,13 +256,12 @@ func (s Service) QuickSearch(ctx context.Context, request QuickSearchRequest) ([
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	// 快速连接单独匹配本地别名，并将补查得到的完整详情缓存到当前工作区。
-	page, err := s.listAssets(ctx, AssetListRequest{
+	page, err := s.ListAssets(ctx, AssetListRequest{
 		Profile:      request.Profile,
 		Organization: request.Organization,
 		Search:       request.Query,
 		Limit:        limit,
-	}, !request.SkipAliasLookup)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +437,7 @@ func (s Service) ListAliases(profileName, organization string) ([]AliasView, err
 func aliasViews(aliases map[string]projectconfig.Alias, organization string, asset *jumpserver.Asset) []AliasView {
 	names := make([]string, 0)
 	for name, alias := range aliases {
-		if sameOrganization(alias.Organization, organization) && (asset == nil || aliasMatchesAsset(alias, *asset)) {
+		if assetquery.SameOrganization(alias.Organization, organization) && (asset == nil || assetquery.MatchesAlias(alias, *asset)) {
 			names = append(names, name)
 		}
 	}
@@ -469,14 +448,6 @@ func aliasViews(aliases map[string]projectconfig.Alias, organization string, ass
 		result = append(result, AliasView{Name: name, Asset: alias.Asset, Account: alias.Account, Organization: alias.Organization})
 	}
 	return result
-}
-
-func aliasMatchesAsset(alias projectconfig.Alias, asset jumpserver.Asset) bool {
-	return alias.Asset == asset.ID || strings.EqualFold(alias.Asset, asset.Name) || strings.EqualFold(alias.Asset, asset.Address)
-}
-
-func sameOrganization(aliasOrganization, selectedOrganization string) bool {
-	return aliasOrganization == "" || aliasOrganization == selectedOrganization || aliasOrganization == allOrganizationsID || selectedOrganization == allOrganizationsID
 }
 
 func organizationForAlias(alias projectconfig.Alias, fallback string) string {
