@@ -46,10 +46,8 @@ func newTagCommand(deps Dependencies) *cobra.Command {
 }
 
 func findTag(catalog tags.Catalog, name string) (tags.Definition, error) {
-	for _, d := range catalog.Definitions {
-		if strings.ToLower(d.Name) == strings.ToLower(strings.TrimSpace(name)) {
-			return d, nil
-		}
+	if d, ok := catalog.DefinitionByName(name); ok {
+		return d, nil
 	}
 	return tags.Definition{}, fmt.Errorf("tag %q does not exist", name)
 }

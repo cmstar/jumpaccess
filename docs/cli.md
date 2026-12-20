@@ -100,7 +100,7 @@ account = "account-id"
 
 ## 资产标签
 
-本机各 Profile 共用 `config.toml` 同目录的 `tags.json`。标签定义全局可用，赋值按资产 UUID 保存。同一 UUID 在不同 Profile 中显示相同的标签。标签以明文保存，MCP 的资产查询也能读取授权资产的标签，请勿记录凭据。
+本机各 Profile 共用 `config.toml` 同目录的 `tags.json`。标签定义全局可用，赋值按资产 UUID 保存。同一 UUID 在不同 Profile 中显示相同的标签。标签以明文保存，MCP 客户端也能[读取和修改授权资产的标签](manual/agent-mcp.md#修改单个资产的标签)，请勿记录凭据。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -166,7 +166,7 @@ Linux 默认通过 `xdg-open` 启动浏览器，接收回调无需等待浏览�
 
 ## MCP Server
 
-CLI 和 GUI 使用同一套 Streamable HTTP MCP 核心、配置与工具；同一应用数据目录只允许一个服务实例。先通过 `auth login` 完成所需 Profile 的 JumpServer 登录，再配置并启动 MCP。操作流程见 [MCP Server 用户指南](manual/agent-mcp.md#在-cli-中使用)。
+CLI 和 GUI 使用同一套 Streamable HTTP MCP 核心、配置与工具，同一应用数据目录只允许一个服务实例。通过 `list_tags` 查看本机标签定义无需登录 JumpServer。访问资产前，请通过 `auth login` 完成所需 Profile 的登录。操作流程见 [MCP Server 用户指南](manual/agent-mcp.md#在-cli-中使用)。
 
 | 命令 | 作用 |
 | --- | --- |

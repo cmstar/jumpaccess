@@ -56,7 +56,18 @@ type Group struct {
 	Issue  string   `json:"issue,omitempty"`
 }
 
+// ValueError 只包含标签名称和规则说明，不包含用户提交的标签值。
+type ValueError struct {
+	Name  string
+	Issue string
+}
+
+func (e *ValueError) Error() string { return fmt.Sprintf("标签 %q：%s", e.Name, e.Issue) }
+
 var (
+	ErrConflict    = errors.New("标签数据已更新，请重新加载后再试")
+	ErrNotAssigned = errors.New("资产未设置该标签")
+
 	assetIDPattern = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 	hexColor       = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	number         = regexp.MustCompile(`^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$`)
@@ -163,6 +174,16 @@ func (c Catalog) ForAsset(asset jumpserver.Asset) []Group {
 	return groups
 }
 
+func (c Catalog) DefinitionByName(name string) (Definition, bool) {
+	key := strings.ToLower(strings.TrimSpace(name))
+	for _, d := range c.Definitions {
+		if strings.ToLower(d.Name) == key {
+			return d, true
+		}
+	}
+	return Definition{}, false
+}
+
 func (c Catalog) index(id string) int {
 	return slices.IndexFunc(c.Definitions, func(d Definition) bool { return d.ID == id })
 }
@@ -236,7 +257,7 @@ func (c *Catalog) remove(assetID, tagID string) {
 
 func (c *Catalog) apply(change Change, asset jumpserver.Asset) error {
 	if change.Revision != c.Revision {
-		return errors.New("标签数据已更新，请重新加载后再试")
+		return ErrConflict
 	}
 	index := c.index(change.TagID)
 	switch change.Action {
@@ -265,7 +286,7 @@ func (c *Catalog) apply(change Change, asset jumpserver.Asset) error {
 	id := strings.ToLower(asset.ID)
 	if change.Action == "remove" {
 		if _, ok := c.Records[id][change.TagID]; !ok {
-			return errors.New("资产未设置该标签")
+			return ErrNotAssigned
 		}
 		c.remove(id, change.TagID)
 		return nil
@@ -290,7 +311,7 @@ func (c *Catalog) apply(change Change, asset jumpserver.Asset) error {
 		values = []string{""}
 	}
 	if issue := d.issue(asset, values); issue != "" {
-		return fmt.Errorf("标签 %q：%s", d.Name, issue)
+		return &ValueError{Name: d.Name, Issue: issue}
 	}
 	if c.Records[id] == nil {
 		c.Records[id] = map[string][]string{}

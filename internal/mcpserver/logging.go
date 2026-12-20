@@ -10,6 +10,7 @@ import (
 
 	"github.com/cmstar/jumpaccess/internal/application/agentmcp"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -122,6 +123,8 @@ func callDetails(input, output any, started time.Time) agentmcp.CallDetails {
 	}
 	switch out := output.(type) {
 	case agentmcp.Page[agentmcp.ProfileView]:
+		d.Summary = pageSummary(out)
+	case agentmcp.Page[tags.Definition]:
 		d.Summary = pageSummary(out)
 	case agentmcp.Page[jumpserver.Organization]:
 		d.Summary = pageSummary(out)

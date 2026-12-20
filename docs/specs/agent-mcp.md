@@ -42,7 +42,7 @@ CLI 与 GUI 更换宿主后，Agent 可以继续使用相同的地址、Token �
 
 ## 用户如何配置和使用
 
-用户先通过现有入口完成 JumpServer 登录，再配置 MCP 的访问 Token 和监听地址，选择 CLI 或 GUI 启动服务，最后把服务 URL 与 Token 配置到 Agent。
+用户配置 MCP 的访问 Token 和监听地址，选择 CLI 或 GUI 启动服务，再把服务 URL 与 Token 配置到 Agent。访问资产前，用户需要通过现有入口完成 JumpServer 登录。
 
 | 用户操作 | CLI 入口 | GUI 入口 |
 | --- | --- | --- |
@@ -177,6 +177,8 @@ jumpctl mcp serve --color always
 | --- | --- | --- |
 | 服务与资源发现 | 服务状态查询、`list_profiles`、`list_organizations`、`list_assets`、`get_asset`、`list_accounts`、`list_aliases` | 可用配置、认证状态、资源、账号及能力，不返回账号秘密 |
 | 设置本地资产别名 | `set_alias` | 与 `jumpctl alias set` 共用配置事务，同一 Profile 内同名整体替换，成功返回实际 Profile 与保存的绑定 |
+| 查看本机标签定义 | `list_tags` | 分页列出所有 Profile 共享的标签名称与规则，包括尚未使用的标签 |
+| 修改单个资产的标签 | `set_asset_tag`、`remove_asset_tag` | 添加、整组替换或移除授权资产的本机标签，返回该资产的全部最新标签 |
 | 打开与查看连接 | `open_connection`、`list_connections`、`get_connection` | 获取或复用逻辑连接 ID，查看目标、状态与闲置情况 |
 | 关闭连接 | `close_connection` | 关闭指定连接，说明受影响任务；支持仅空闲时关闭、等待任务结束和强制关闭 |
 | 执行命令 | `execute_command` | 返回执行 ID、当前状态、输出和可获得的退出结果 |
@@ -187,9 +189,21 @@ jumpctl mcp serve --color always
 
 `set_alias` 要求 `name`、`asset`，可选 `profile`、`account`、`organization`。省略 Profile 时在写锁内选定当前 Profile。资产、账号和组织引用按原值保存，省略账号或组织会清除旧绑定。调用只写本地配置，无需 JumpServer 登录或 `request_key`。新绑定在下次解析目标时生效，已打开连接继续使用原目标。
 
-### 只读资产标签与检索
+### 资产标签与检索
 
-`list_assets` 和 `get_asset` 都要求明确的 Profile 与 Organization ID。每次查询读取本机标签，按 UUID 合并到已授权的资产上。`items[]` 或 `asset` 中可选的 `tags` 数组按定义分组，每组有 `id`、`name`、`type` 和字符串数组 `values`。无值标记的值为 `[""]`。现有值不符合规则时保留原文，并附加 `issue`。不返回全局定义列表，不提供修改标签的工具。
+`get_server_info` 的 `data.capabilities` 列出 `list_tags`、`set_asset_tag` 和 `remove_asset_tag`。MCP 对全局标签定义仅提供只读查询，不支持创建、修改或删除定义。
+
+`list_tags` 仅查询本机标签库，无需指定 Profile 和组织，也无需登录 JumpServer。首个请求可传 `{}`，按 `limit` 和 `cursor` 分页。返回的 `data.items` 包含定义的 `id`、`name`、`type`、`multi`、`scopes`、`options` 和 `color`，枚举选项包含 `id`、`name` 和 `color`。列表包含未使用的定义，不返回资产、实际赋值或使用统计。
+
+`list_assets` 和 `get_asset` 都要求明确的 Profile 与 Organization ID。每次查询读取本机标签，按 UUID 合并到已授权的资产上。`items[]` 或 `asset` 中可选的 `tags` 数组按定义分组，每组有 `id`、`name`、`type` 和字符串数组 `values`。无值标记的值为 `[""]`。现有值不符合规则时保留原文，并附加 `issue`。
+
+`set_asset_tag` 和 `remove_asset_tag` 均要求 `profile`、`organization`、`asset_id`（UUID）和 `tag_name`，无需 `request_key`。服务先核实指定范围内的资产访问权限，再按名称匹配已有标签，仅忽略大小写和首尾空白。用户使用简称或拼写不确定时，Agent 应先调用 `list_tags` 核对名称，将正式的 `name` 传入 `tag_name`。多个候选都可能符合时，先请用户确认。
+
+- `set_asset_tag` 添加或整体替换该资产的这组值。`values` 是字符串数组，仅无值标记可以省略。整组须满足当前[标签规则](asset-tags.md#数据归属与存储)。
+- `remove_asset_tag` 移除该资产的整组值，包括已不符合规则的记录。此工具不接受 `values`。
+- 成功时 `data` 包含 `profile`、`organization`、`asset_id` 与变更后的完整 `tags` 数组，无标签时返回空数组。同一用户数据目录中各 Profile 按 UUID 共享变更。
+
+标签名不存在时返回 `TAG_NOT_FOUND`，移除未设置的标签时返回 `TAG_NOT_ASSIGNED`，值或适用范围不合法时返回 `INVALID_ARGUMENT`。写入期间标签库发生变更会返回 `TAG_CONFLICT`，调用方应先用 `get_asset` 核对现有值再决定是否重试。本机标签库读取或保存失败时返回 `TAG_STORE_UNAVAILABLE`。
 
 `list_assets.search` 按空白分词，大小写不敏感，每个词都须命中同一资产的名称、地址、ID、适用的别名、标签值或无值标记名之一。双引号内保留空格，两个连续双引号表示一个字面双引号。短语未闭合或输入超过 1024 字节时返回 `INVALID_ARGUMENT`。过滤去重后优先显示全部词均完整匹配的资产，再计算 `total` 和分页游标。游标绑定原始搜索条件和目标范围。
 
