@@ -1,6 +1,7 @@
 import { defaultTerminalBackground, type TerminalBackground } from '../model/terminalBackground'
 import type { NewTabPosition } from '../model/tabs'
 import type { MCPBackend, MCPConfig, MCPStatus, MCPConnection, MCPLogPage } from './mcpTypes'
+import type { SaveTagChange, TagCatalog, TagChange } from './tags'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type TerminalRightClickAction = 'paste' | 'context_menu'
@@ -32,7 +33,7 @@ export interface Preferences {
   newTabPosition: NewTabPosition
 }
 
-export type WorkspaceTabType = 'assets' | 'profiles' | 'settings' | 'mcp' | 'ssh' | 'sftp'
+export type WorkspaceTabType = 'assets' | 'tags' | 'profiles' | 'settings' | 'mcp' | 'ssh' | 'sftp'
 
 export interface WorkspaceTab {
   id: string
@@ -223,10 +224,12 @@ export interface Backend {
   bootstrap(): Promise<BootstrapState>
   listOrganizations(profile: string): Promise<Organization[]>
   listAliases(profile: string, organization: string): Promise<Alias[]>
+  listTags(): Promise<TagCatalog>
+  changeTag: SaveTagChange
   listAssetsByIDs(profile: string, organization: string, ids: string[]): Promise<Asset[]>
   listAssets(request: { profile: string; organization: string; search: string; offset: number; limit: number }): Promise<AssetPage>
   getAsset(request: { profile: string; organization: string; asset: string }): Promise<AssetDetail>
-  quickSearch(request: { profile: string; organization: string; query: string; limit: number; skipAliasLookup?: boolean }): Promise<Asset[]>
+  quickSearch(request: { profile: string; organization: string; query: string; limit: number }): Promise<Asset[]>
   addProfile(name: string, siteURL: string): Promise<void>
   updateProfileURL(name: string, siteURL: string): Promise<void>
   deleteProfile(name: string): Promise<void>
@@ -319,6 +322,8 @@ type DesktopBinding = {
   Bootstrap(): Promise<Omit<BootstrapState, 'preferences'> & { preferences: GoPreferences }>
   ListOrganizations(profile: string): Promise<Organization[]>
   ListAliases(profile: string, organization: string): Promise<Alias[]>
+  ListTags(): Promise<TagCatalog>
+  ChangeTag(change: TagChange): Promise<TagCatalog>
   ListAssetsByIDs(profile: string, organization: string, ids: string[]): Promise<Asset[]>
   ListAssets(request: Parameters<Backend['listAssets']>[0]): Promise<AssetPage>
   GetAsset(request: Parameters<Backend['getAsset']>[0]): Promise<AssetDetail>
@@ -494,6 +499,8 @@ export const wailsBackend: Backend = {
     return { ...state, preferences: toPreferences(state.preferences) }
   },
   listOrganizations: (profile) => binding().ListOrganizations(profile),
+  listTags: () => binding().ListTags(),
+  changeTag: (change) => binding().ChangeTag(change),
   listAssets: (request) => binding().ListAssets(request),
   listAssetsByIDs: (profile, organization, ids) => binding().ListAssetsByIDs(profile, organization, ids),
   getAsset: (request) => binding().GetAsset(request),

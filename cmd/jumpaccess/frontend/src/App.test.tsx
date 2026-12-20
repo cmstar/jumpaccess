@@ -288,6 +288,63 @@ test('未打开 MCP 模块时也提示自动启动失败', async () => {
   expect(screen.queryByRole('tab', { name: 'Agent MCP' })).not.toBeInTheDocument()
 })
 
+test('标题栏标签管理为独立单例，退出登录后仍能编辑并持久化工作区', async () => {
+  const backend = createPreviewBackend({ scenario: 'empty' })
+  const save = vi.spyOn(backend, 'saveWorkspace')
+  render(<App backend={backend} />)
+  const open = await screen.findByRole('button', { name: '打开标签管理' })
+  fireEvent.click(open)
+  fireEvent.click(open)
+  expect(screen.getAllByRole('tab', { name: '标签管理' })).toHaveLength(1)
+  expect(await screen.findByRole('button', { name: '新建标签' })).toBeVisible()
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ activeTabId: 'system:tags', tabs: expect.arrayContaining([{ type: 'tags', id: 'system:tags' }]) })))
+  fireEvent.click(screen.getByRole('button', { name: '关闭 标签管理 Tab' }))
+  expect(screen.queryByRole('tab', { name: '标签管理' })).not.toBeInTheDocument()
+})
+
+test('资产详情编辑后更新列表和搜索，激活窗口时同步其他入口写入的标签', async () => {
+  const backend = createPreviewBackend({ scenario: 'ready' })
+  const change = vi.spyOn(backend, 'changeTag')
+  render(<App backend={backend} />)
+  const row = within(await screen.findByTestId('asset-row-7f3c91bd'))
+  expect(await row.findByText('Order API')).toBeVisible()
+  const detail = within(screen.getByRole('complementary', { name: '资产详情' }))
+  fireEvent.click(detail.getByRole('button', { name: '编辑用途' }))
+  fireEvent.change(detail.getByLabelText('用途 的值'), { target: { value: 'Billing API' } })
+  fireEvent.click(detail.getByRole('button', { name: '保存' }))
+  expect(await row.findByText('Billing API')).toBeVisible()
+  expect(change).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'set', assetId: '7f3c91bd', profile: 'office', organization: 'org-dev', tagId: 'usage', values: ['Billing API'],
+  }))
+  const input = screen.getByRole('searchbox')
+  fireEvent.change(input, { target: { value: '重点关注 ops "Billing API' } })
+  expect(screen.getByText(/双引号尚未闭合/)).toBeVisible()
+  await waitFor(() => expect(screen.getAllByTestId(/^asset-row-/)).toHaveLength(1))
+  await backend.changeTag({ action: 'remove', assetId: '7f3c91bd', tagId: 'usage', revision: (await backend.listTags()).revision })
+  fireEvent.focus(window)
+  expect(await screen.findByText('没有符合条件的资产')).toBeVisible()
+})
+
+test('检索末页最后一台资产的标签移除后回到有效页面', async () => {
+  let revision = 1
+  const backend = makeBackend({
+    listTags: vi.fn(async () => ({ revision, definitions: [], records: {} })),
+    listAssets: vi.fn(async ({ search, offset }) => ({
+      ...assetPage, offset, count: search ? (revision === 1 ? 101 : 100) : 1,
+      results: offset === 0 ? assetPage.results : revision === 1 ? [{ ...assetPage.results[0], id: 'last' }] : [],
+    })),
+    getAsset: vi.fn(async ({ asset }) => ({ ...assetDetail, id: asset })),
+  })
+  render(<App backend={backend} />)
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '生产' } })
+  fireEvent.click(await screen.findByRole('button', { name: '下一页' }))
+  await screen.findByTestId('asset-row-last')
+  revision++
+  fireEvent.focus(window)
+  expect(await screen.findByTestId('asset-row-asset-1')).toBeVisible()
+  expect(screen.queryByRole('button', { name: '上一页' })).toBeNull()
+})
+
 test('MCP 从独立快捷入口打开单例 Tab，关闭 Tab 不停止服务', async () => {
   const backend = createPreviewBackend()
   const stop = vi.spyOn(backend.mcp!, 'stop')
@@ -551,6 +608,8 @@ function makeBackend(overrides: Partial<Backend> = {}): Backend {
     bootstrap: vi.fn().mockResolvedValue(bootstrapState),
     listOrganizations: vi.fn().mockResolvedValue([{ id: 'org-1', name: '研发中心' }]),
     listAssets: vi.fn().mockResolvedValue(assetPage),
+    listTags: vi.fn().mockResolvedValue({ revision: 0, records: {}, definitions: [] }),
+    changeTag: vi.fn(),
     listAssetsByIDs: vi.fn().mockResolvedValue([]),
     listAliases: vi.fn().mockResolvedValue([]),
     getAsset: vi.fn().mockResolvedValue(assetDetail),
@@ -2776,10 +2835,44 @@ test('快速连接复用资产页已有数据并在本地筛选', async () => {
   expect(await within(dialog).findByText('production-web')).toBeInTheDocument()
   expect(backend.quickSearch).not.toHaveBeenCalled()
 
-  await user.type(within(dialog).getByPlaceholderText('名称、地址、Asset ID 或 Alias'), 'missing')
+  await user.type(within(dialog).getByPlaceholderText('名称、地址、Asset ID、Alias 或标签'), 'missing')
   expect(within(dialog).getByText('没有匹配结果')).toBeInTheDocument()
   await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 220)) })
   expect(backend.quickSearch).not.toHaveBeenCalled()
+})
+
+test('快速连接按标签查询未加载的资产，跨字段匹配且仅凭标签命中时保留资产入口', async () => {
+  const extra = { ...assetDetail, id: 'outside', name: 'offpage', aliases: [{ ...assetDetail.aliases[0], asset: 'outside', name: 'solo' }] }
+  const backend = makeBackend({
+    listTags: vi.fn().mockResolvedValue({
+      revision: 1,
+      definitions: [{ id: 'use', name: '用途', type: 'string', multi: true, color: '#456789', scopes: [], options: [] }],
+      records: { outside: { use: ['Order API', '10.0.1.1', 'production'] }, invisible: { use: ['10.0.1.1'] } },
+    }),
+    getAsset: vi.fn(async ({ asset }) => asset === 'outside' ? extra : assetDetail),
+    quickSearch: vi.fn().mockResolvedValue([extra]),
+  })
+  render(<App backend={backend} />)
+  await screen.findByTestId('asset-row-asset-1')
+  fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
+  const input = dialog.getByRole('combobox')
+  fireEvent.change(input, { target: { value: '10.0.1.1' } })
+  expect(await dialog.findByText('offpage')).toBeVisible()
+  expect(dialog.getAllByRole('row')).toHaveLength(1)
+  expect(dialog.queryByText('solo')).not.toBeInTheDocument()
+  expect(backend.listAssetsByIDs).not.toHaveBeenCalled()
+  expect(backend.quickSearch).toHaveBeenCalledWith({ profile: 'production', organization: 'org-1', query: '10.0.1.1', limit: 20 })
+  fireEvent.change(input, { target: { value: 'production' } })
+  expect(dialog.getAllByRole('row')[0]).toHaveTextContent('offpage')
+  fireEvent.change(input, { target: { value: 'solo "Order API"' } })
+  expect(await dialog.findByText('solo')).toBeVisible()
+  expect(dialog.getAllByRole('row')).toHaveLength(1)
+  await waitFor(() => expect(backend.quickSearch).toHaveBeenCalledWith(expect.objectContaining({ query: 'solo "Order API"' })))
+  fireEvent.change(input, { target: { value: 'solo "Order API' } })
+  expect(dialog.getByText(/双引号尚未闭合/)).toBeVisible()
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(backend.startSSHSession).not.toHaveBeenCalled()
 })
 
 test('快速连接按别名搜索时复用同一目标的补查结果，每次发起连接时重读详情', async () => {
@@ -2800,7 +2893,7 @@ test('快速连接按别名搜索时复用同一目标的补查结果，每次�
   for (const [index, query] of ['PRODUCTION', 'production-db-admin'].entries()) {
     await user.click(screen.getByRole('button', { name: '新建连接' }))
     const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
-    const search = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+    const search = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
     await user.clear(search)
     await user.type(search, query)
     if (index === 0) expect(await dialog.findByText('production-web')).toBeInTheDocument()
@@ -2831,7 +2924,7 @@ test('别名补查失败时仍显示其他匹配，再次搜索会重试失败�
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
-  const search = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const search = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   await user.type(search, 'team')
   expect(await dialog.findByText('team-two')).toBeInTheDocument()
   expect(dialog.queryByText('team-one')).not.toBeInTheDocument()
@@ -2860,7 +2953,7 @@ test('没有已加载资产时合并关键词和本地别名命中，补查成�
   await user.type(search, 'production')
   expect(await dialog.findByText(alias.name)).toBeInTheDocument()
   expect(dialog.getByText('production-web')).toBeInTheDocument()
-  expect(backend.quickSearch).toHaveBeenCalledWith(expect.objectContaining({ query: 'production', skipAliasLookup: true }))
+  expect(backend.quickSearch).toHaveBeenCalledWith({ profile: 'production', organization: 'org-1', query: 'production', limit: 20 })
   await user.clear(search)
   await user.type(search, alias.name)
   expect(await dialog.findByText(alias.name)).toBeInTheDocument()
@@ -2929,8 +3022,10 @@ test.each(['搜索命中', '搜索无结果', 'Alias 筛选'])('快速连接搜�
   await screen.findByTestId('asset-row-asset-2')
   const assetSearch = screen.getByRole('searchbox', { name: '搜索资产或 Alias' })
   if (filter === 'Alias 筛选') {
+    await user.click(screen.getByTestId('asset-row-asset-2'))
     await user.click(screen.getByRole('button', { name: '筛选' }))
     await user.click(screen.getByRole('radio', { name: '已有 Alias' }))
+    expect(screen.getByRole('complementary', { name: '资产详情' })).toHaveTextContent('prod-web-01')
   } else {
     await user.type(assetSearch, filter === '搜索无结果' ? 'missing' : 'prod')
   }
@@ -2938,7 +3033,7 @@ test.each(['搜索命中', '搜索无结果', 'Alias 筛选'])('快速连接搜�
   const listCalls = vi.mocked(backend.listAssets).mock.calls.length
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
-  const quickSearch = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const quickSearch = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   for (const query of ['database', '10.0.0.2', 'asset-2']) {
     await user.clear(quickSearch)
     await user.type(quickSearch, query)
@@ -2973,7 +3068,7 @@ test('快速连接搜索已加载的各页资产，并可连接当前页以外�
   await screen.findByText('101–101 / 101')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(await screen.findByRole('dialog', { name: '快速连接' }))
-  const quickSearch = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const quickSearch = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   await user.type(quickSearch, 'server-101')
   expect(await dialog.findByText('server-101')).toBeInTheDocument()
   await user.clear(quickSearch)
@@ -3118,7 +3213,9 @@ test('资产请求自动续期后同步 Profile 图标状态并仅在悬停提�
   expect(profileButton.querySelector('.profile-status-icon .auth-indicator')).toBeInTheDocument()
   expect(profileButton).toHaveAttribute('title', expect.stringMatching(/Profile · production · 已认证 · \d+ 分钟后到期/))
   expect(screen.queryByRole('button', { name: /^认证状态：/ })).not.toBeInTheDocument()
-  expect(within(screen.getByRole('navigation', { name: '顶部快捷操作' })).getAllByRole('button')).toHaveLength(4)
+  const actions = within(screen.getByRole('navigation', { name: '顶部快捷操作' })).getAllByRole('button')
+  expect(actions).toHaveLength(5)
+  expect(actions[1]).toHaveAccessibleName('打开标签管理')
   expect(screen.queryByText(/分钟后到期/)).not.toBeInTheDocument()
 })
 
@@ -3793,7 +3890,7 @@ test('可见的未选中资产也加载协议，快速连接保留仅支持 SFTP
   await userEvent.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
   expect(dialog.getByRole('button', { name: 'files：连接 SSH' })).toBeDisabled()
-  await userEvent.type(dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias'), 'files')
+  await userEvent.type(dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签'), 'files')
   await userEvent.keyboard('{Enter}')
   expect(backend.startSSHSession).not.toHaveBeenCalled()
   await userEvent.click(dialog.getByRole('button', { name: 'files：连接 SFTP' }))
@@ -3837,7 +3934,7 @@ test.each(['{Enter}', '{Shift>}{Enter}{/Shift}'])('快速连接唯一结果在�
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
-  const input = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const input = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   expect(input).toHaveFocus()
   await user.type(input, 'production-web')
   expect(dialog.getAllByRole('row')).toHaveLength(1)
@@ -3857,7 +3954,7 @@ test('快速连接上下选择后继续用键盘选择账号，账号弹窗不�
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
-  const input = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const input = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}')
   expect(input).toHaveFocus()
   expect(dialog.getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'true')
@@ -3876,7 +3973,7 @@ test('快速连接过滤重置选中项，无结果和输入法确认不会连�
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
-  const input = dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const input = dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   await user.keyboard('{ArrowDown}{ArrowDown}')
   await user.type(input, 'missing')
   await user.keyboard('{Enter}{Shift>}{Enter}{/Shift}')
@@ -3909,7 +4006,7 @@ test('快速连接绑定账号失效时不显示 ID，也不改用其他账号',
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
-  await user.type(dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias'), 'production-web')
+  await user.type(dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签'), 'production-web')
   expect(dialog.getByText('绑定账号不可用')).toBeInTheDocument()
   expect(dialog.queryByText(/account-1/)).not.toBeInTheDocument()
   expect(dialog.getByRole('button', { name: 'production-web：连接 SSH' })).toBeDisabled()
@@ -3942,7 +4039,7 @@ test('快速连接用账号用户名解析别名绑定，仅显示括号内的�
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
   const dialog = within(screen.getByRole('dialog', { name: '快速连接' }))
-  await user.type(dialog.getByPlaceholderText('名称、地址、Asset ID 或 Alias'), 'production-web')
+  await user.type(dialog.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签'), 'production-web')
   expect(dialog.getByText('（deploy）')).toBeInTheDocument()
   expect(dialog.queryByText(/部署账号/)).not.toBeInTheDocument()
   await user.keyboard('{Enter}')
@@ -3955,11 +4052,11 @@ test('快速连接从唯一资产用键盘选择 SFTP 账号，取消后返回�
   render(<App backend={backend} />)
   await screen.findByTestId('asset-row-asset-1')
   await user.click(screen.getByRole('button', { name: '新建连接' }))
-  await user.type(screen.getByPlaceholderText('名称、地址、Asset ID 或 Alias'), 'web-any')
+  await user.type(screen.getByPlaceholderText('名称、地址、Asset ID、Alias 或标签'), 'web-any')
   await user.keyboard('{Shift>}{Enter}{/Shift}')
   await screen.findByRole('dialog', { name: '选择连接账号' })
   await user.keyboard('{Escape}')
-  const input = await screen.findByPlaceholderText('名称、地址、Asset ID 或 Alias')
+  const input = await screen.findByPlaceholderText('名称、地址、Asset ID、Alias 或标签')
   expect(input).toHaveValue('web-any')
   expect(input).toHaveFocus()
   await user.keyboard('{Shift>}{Enter}{/Shift}')

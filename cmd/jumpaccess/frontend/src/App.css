@@ -1001,6 +1001,16 @@ kbd {
   box-shadow: 0 0 0 3px rgb(31 159 115 / 8%);
 }
 
+.search-quote-hint {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: .63rem;
+}
+
+.quick-search + .search-quote-hint {
+  margin-top: 9px;
+}
+
 .search-box svg,
 .quick-search svg {
   width: 14px;
@@ -1204,7 +1214,7 @@ details > summary::-webkit-details-marker {
 }
 
 .asset-identity strong,
-.asset-identity span {
+.asset-identity .asset-address {
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -1216,7 +1226,7 @@ details > summary::-webkit-details-marker {
   font-size: .7rem;
 }
 
-.asset-identity span {
+.asset-identity .asset-address {
   margin-top: 3px;
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -3314,6 +3324,11 @@ details > summary::-webkit-details-marker {
 .quick-result-meta {
   margin-left: 8px;
   color: var(--muted);
+}
+
+.quick-result-body .tag-summary {
+  max-width: 35%;
+  margin: 0;
 }
 
 .quick-result-actions {

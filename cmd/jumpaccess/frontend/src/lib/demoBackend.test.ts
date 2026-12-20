@@ -10,6 +10,45 @@ test('已配置演示环境延续教程的 office Profile 和站点地址', asyn
   expect(state.profiles[0]).toMatchObject({ url: 'https://jump.example.com', auth: { loggedIn: true } })
 })
 
+test('演示支持原子创建标签、检索多值，拒绝过期修改及不合法输入', async () => {
+  const backend = createPreviewBackend()
+  const initial = await backend.listTags()
+  const ctx = { profile: 'office', organization: 'org-dev', assetId: '7f3c91bd' }
+  const definition = { id: '', name: '测试登记', type: 'number' as const, multi: true, color: '#557799', scopes: [], options: [] }
+  const set = { action: 'set' as const, revision: initial.revision, definition, ...ctx }
+  await expect(backend.changeTag({ ...set, values: ['abc'] })).rejects.toThrow()
+  expect(await backend.listTags()).toEqual(initial)
+  const next = await backend.changeTag({ ...set, values: ['005432', '66'] })
+  await expect(backend.changeTag({ ...set, values: ['1'] })).rejects.toThrow()
+  const query = { ...ctx, search: 'ops 005432 66', offset: 0, limit: 10 }
+  expect((await backend.listAssets(query)).results.map(asset => asset.id)).toEqual([ctx.assetId])
+  const tagId = next.definitions.find(def => def.name === definition.name)!.id
+  const changed = await backend.changeTag({ action: 'save', revision: next.revision, definition: { ...definition, id: tagId, multi: false } })
+  expect(changed.records[ctx.assetId][tagId]).toEqual(['005432', '66'])
+  expect((await backend.listAssets(query)).count).toBe(1)
+  await backend.changeTag({ action: 'delete', revision: changed.revision, tagId })
+  expect((await backend.listAssets(query)).count).toBe(0)
+})
+
+test('演示环境按枚举选项 ID 迁移改名值，删除选项后仍可按原文和标记检索', async () => {
+  const backend = createPreviewBackend({ scenario: 'ready' })
+  const initial = await backend.listTags()
+  const env = initial.definitions.find(item => item.id === 'env')!
+  const [prod, test] = env.options
+  const rename = await backend.changeTag({
+    action: 'save', revision: initial.revision, definition: { ...env, options: [{ ...prod, name: '正式' }, test] },
+  })
+  expect(rename.records['7f3c91bd'].env).toEqual(['正式'])
+  const remove = await backend.changeTag({
+    action: 'save', revision: rename.revision, definition: { ...env, options: [test] },
+  })
+  expect(remove.records['7f3c91bd'].env).toEqual(['正式'])
+  const matches = await backend.quickSearch({ profile: 'office', organization: 'org-dev', query: '正式 重点关注 "Order API"', limit: 20 })
+  expect(matches.map(item => item.id)).toEqual(['7f3c91bd'])
+  const ip = initial.definitions.find(item => item.id === 'ip')!
+  await expect(backend.changeTag({ action: 'save', revision: remove.revision, definition: { ...ip, id: '', name: '内网 ip' } })).rejects.toThrow(/已存在/)
+})
+
 test('独立演示实例隔离 Profile、Alias 和偏好修改', async () => {
   const first = createPreviewBackend()
   const second = createPreviewBackend()

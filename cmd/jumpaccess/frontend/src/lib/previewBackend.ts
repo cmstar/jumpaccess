@@ -1,6 +1,8 @@
 import { defaultTerminalBackground } from '../model/terminalBackground'
 import { DemoShell } from './demoShell'
 import { createMCPPreviewBackend } from './mcpPreviewBackend'
+import { previewTags } from './previewTags'
+import { parseAssetSearch, searchAssets } from '../model/assetSearch'
 import type {
   Alias,
   Asset,
@@ -39,6 +41,7 @@ export function createPreviewBackend(options: { scenario?: DemoScenario } = {}):
     { id: 'e2b71f03', name: 'bastion-dr-01', address: '172.18.4.10', type: 'Linux', category: 'Host', aliases: [] },
   ]
 
+  const tags = previewTags(assets, options.scenario === 'ready')
   const details = new Map<string, AssetDetail>(assets.map((asset) => [asset.id, {
     ...asset,
     accounts: asset.id === 'd92a2c14'
@@ -230,22 +233,19 @@ export function createPreviewBackend(options: { scenario?: DemoScenario } = {}):
 
   return {
     bootstrap: () => delay(clone(state)),
+    listTags: tags.listTags,
+    changeTag: tags.changeTag,
     mcp: createMCPPreviewBackend({ configured: options.scenario !== 'empty' && options.scenario !== 'mcp-setup' }),
     listOrganizations: () => delay([{ id: 'org-dev', name: '研发中心' }, { id: 'org-platform', name: '工程效能' }, { id: 'org-dr', name: '灾备中心' }]),
     async listAssets(request) {
-      const query = request.search.toLowerCase()
-      const matched = assets.filter((asset) => !query || [asset.id, asset.name, asset.address, ...asset.aliases.map((alias) => alias.name)].some((value) => value.toLowerCase().includes(query)))
+      const matched = searchAssets(assets, parseAssetSearch(request.search).terms, tags.catalog)
       return delay({ count: matched.length, offset: request.offset, limit: request.limit, aliasCount: aliasCount(), results: clone(matched.slice(request.offset, request.offset + request.limit)) })
     },
     listAssetsByIDs: (_profile, _organization, ids) => delay(clone(assets.filter(asset => ids.includes(asset.id)))),
     getAsset: ({ asset }) => delay(clone(details.get(asset) ?? details.get(assets.find((item) => item.name === asset)?.id ?? '')!)),
     async quickSearch(request) {
-      if (!request.skipAliasLookup) {
-        const page = await this.listAssets({ profile: request.profile, organization: request.organization, search: request.query, offset: 0, limit: request.limit })
-        return page.results
-      }
-      const query = request.query.toLowerCase()
-      return delay(clone(assets.filter(asset => [asset.id, asset.name, asset.address].some(value => value.toLowerCase().includes(query))).slice(0, request.limit)))
+      const matched = searchAssets(assets, parseAssetSearch(request.query).terms, tags.catalog, true)
+      return delay(clone(matched.slice(0, request.limit)))
     },
     listAliases: (profile, organization) => delay(clone(profile === 'office'
       ? assets.flatMap(asset => asset.aliases).filter(alias => !alias.organization || alias.organization === organization || organization === '00000000-0000-0000-0000-000000000000')

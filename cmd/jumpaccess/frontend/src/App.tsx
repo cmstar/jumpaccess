@@ -47,6 +47,10 @@ import { PageHeading } from './components/PageHeading'
 import { useTerminalFullscreen } from './model/useTerminalFullscreen'
 import { useTabShortcuts } from './model/useTabShortcuts'
 import { filterQuickAssets, useQuickSearch } from './model/useQuickSearch'
+import { matchAsset, parseAssetSearch } from './model/assetSearch'
+import { emptyTagCatalog, type SaveTagChange, type TagCatalog } from './lib/tags'
+import { TagManagement } from './components/TagManagement'
+import { AssetTags, TagSummary } from './components/TagAssets'
 import { syncAssetPages } from './model/syncAssetPages'
 import { useDailyAssetSync } from './model/useDailyAssetSync'
 import { DeveloperSettings } from './components/DeveloperSettings'
@@ -180,7 +184,7 @@ function newSSHTabID(): string {
 
 function tabTitle(tab: AppTab): string {
   if (isConnectionTab(tab)) return tab.descriptor.alias || tab.descriptor.assetName || tab.descriptor.target
-  return { assets: '资产', profiles: 'Profile', settings: '设置', mcp: 'Agent MCP' }[tab.kind]
+  return { assets: '资产', tags: '标签管理', profiles: 'Profile', settings: '设置', mcp: 'Agent MCP' }[tab.kind]
 }
 
 function tabTooltip(tab: SSHTab | SFTPTab, names: TabDisplayNames): string {
@@ -415,8 +419,6 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   )
   const syncedNavigation = useRef<{ history: typeof visitedPages; search: string; offset: number } | null>(null)
   const currentAuth = authPresentation(currentProfile?.auth)
-  const selectedAsset = assets.results.find((asset) => asset.id === selectedAssetID) ?? assets.results[0]
-  const selectedDetail = selectedAsset ? details[selectedAsset.id] : undefined
   const activeTab = workspace.tabs.find((tab) => tab.id === workspace.activeTabID)
   const terminalFullscreen = useTerminalFullscreen(backend, activeTab, showError, () => showInfo(navigator.platform.toLowerCase().includes('mac') ? '已进入全屏，按 F11 退出；鼠标移到顶部可显示退出按钮。' : '已进入全屏，按 F11 或 Alt+Enter 退出；鼠标移到顶部可显示退出按钮。'))
   const keyboardTabFocus = useRef('')
@@ -448,11 +450,38 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     if (aliasFilter === 'without-alias') return asset.aliases.length === 0
     return true
   }), [aliasFilter, assets.results])
-  const localQuickResults = useMemo(
-    () => filterQuickAssets(loadedAssets, quickQuery),
-    [loadedAssets, quickQuery],
+  const selectedAsset = filteredAssets.find((asset) => asset.id === selectedAssetID) ?? filteredAssets[0]
+  const selectedDetail = selectedAsset ? details[selectedAsset.id] : undefined
+  const [catalog, setCatalog] = useState(emptyTagCatalog)
+  const loadTags = useCallback(async () => {
+    try {
+      const next = await backend.listTags()
+      setCatalog(current => next.revision > current.revision ? next : current)
+    } catch (reason) {
+      showError(errorMessage(reason))
+    }
+  }, [backend, showError])
+  useEffect(() => {
+    if (quickOpen || activeTab?.kind === 'assets' || activeTab?.kind === 'tags') void loadTags()
+  }, [loadTags, activeTab?.kind, quickOpen])
+  const changeTag: SaveTagChange = async change => {
+    try {
+      const next = await backend.changeTag(change)
+      setCatalog(current => next.revision > current.revision ? next : current)
+      return next
+    } catch (reason) {
+      // CLI 等其他入口可能刚修改了同一份标签，刷新后由用户确认再提交。
+      await loadTags()
+      throw reason
+    }
+  }
+  const assetSearch = useMemo(() => parseAssetSearch(search), [search])
+  const searchRevision = debouncedSearch ? catalog.revision : 0
+  const quickSearch = useMemo(() => parseAssetSearch(quickQuery), [quickQuery])
+  const displayedQuickResults = useMemo(
+    () => filterQuickAssets(loadedAssets.length ? loadedAssets : quickResults, quickSearch.terms, catalog),
+    [loadedAssets, quickResults, quickSearch, catalog],
   )
-  const displayedQuickResults = loadedAssets.length > 0 ? localQuickResults : quickResults
 
   function dispatchTabs(action: TabAction) {
     const next = reduceTabs(workspaceRef.current, action, bootstrap?.preferences.newTabPosition)
@@ -590,13 +619,14 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   }, [backend, workspace])
 
   useEffect(() => {
-    if (search.trim() === debouncedSearch) return
+    const query = assetSearch.openQuote ? search.trimStart() : search.trim()
+    if (query === debouncedSearch) return
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(search.trim())
+      setDebouncedSearch(query)
       setOffset(0)
     }, 220)
     return () => window.clearTimeout(timer)
-  }, [search, debouncedSearch])
+  }, [search, debouncedSearch, assetSearch.openQuote])
 
   useEffect(() => {
     setOrganizations([])
@@ -628,7 +658,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       activeSync.current?.abort()
       activeSync.current = null
     }
-  }, [visitedPages, debouncedSearch, offset])
+  }, [visitedPages, debouncedSearch, offset, searchRevision])
 
   useEffect(() => {
     const applied = syncedNavigation.current
@@ -646,6 +676,11 @@ function AppContent({ backend = wailsBackend }: AppProps) {
     backend.listAssets({ profile, organization, search: debouncedSearch, offset, limit: pageSize })
       .then(async (page) => {
         if (cancelled) return
+        // 搜索结果可能因移除标签而缩减，旧页码已经超出范围。
+        if (offset > 0 && offset >= page.count) {
+          setOffset(Math.max(0, Math.floor((page.count - 1) / pageSize)) * pageSize)
+          return
+        }
         const offsets = visitedPages.get(debouncedSearch) ?? new Set<number>()
         offsets.add(offset)
         visitedPages.set(debouncedSearch, offsets)
@@ -667,7 +702,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
         setRefreshing(false)
       })
     return () => { cancelled = true }
-  }, [backend, currentProfileLoggedIn, debouncedSearch, offset, organization, profile, refreshKey, visitedPages])
+  }, [backend, currentProfileLoggedIn, debouncedSearch, offset, organization, profile, refreshKey, visitedPages, searchRevision])
 
   useEffect(() => {
     if (!profile || !organization || !currentProfileLoggedIn) return
@@ -746,16 +781,17 @@ function AppContent({ backend = wailsBackend }: AppProps) {
   useEffect(() => {
     const ensureWindowVisible = () => {
       void backend.ensureWindowVisible().catch(() => undefined)
+      void loadTags()
     }
     window.addEventListener('focus', ensureWindowVisible)
     return () => window.removeEventListener('focus', ensureWindowVisible)
-  }, [backend])
+  }, [backend, loadTags])
 
   const reportQuickError = useCallback((reason: unknown) => showError(errorMessage(reason)), [showError])
   useQuickSearch({
     backend, profile, organization, site: currentProfile?.url, generation: cacheGeneration.current,
     enabled: quickOpen && !!profile && !!organization && currentProfileLoggedIn,
-    query: quickQuery, loaded: loadedAssets, setLoaded: setLoadedAssets,
+    query: quickQuery, terms: quickSearch.terms, catalog, loaded: loadedAssets, setLoaded: setLoadedAssets,
     setDetails, setResults: setQuickResults, onError: reportQuickError,
   })
 
@@ -1330,11 +1366,12 @@ function AppContent({ backend = wailsBackend }: AppProps) {
             <section className="asset-pane">
               <PageHeading eyebrow="资源发现" title="资产" description="浏览当前 Organization 中有权访问的资产，并建立已授权的 SSH 或 SFTP 连接。"><div className="refresh-controls"><span className="last-refreshed"><Clock3 />最近同步 {formatSyncTime(lastSynced)}</span><button className="button secondary" disabled={syncingResources || !profile || !currentProfileLoggedIn} onClick={() => void syncResources('manual')} type="button"><RefreshCcw className={syncingResources ? 'spin' : ''} />{syncingResources ? '同步中…' : '立即同步'}</button></div></PageHeading>
               {!profile ? <EmptyState title="尚未创建 Profile" action="添加 Profile" onAction={() => { openSingleton('profiles'); setProfileDialog(true) }} /> : <>
-                <div className="asset-toolbar"><label className="search-box"><Search /><input autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} ref={searchRef} role="searchbox" aria-label="搜索资产或 Alias" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索名称、地址、Asset ID 或 Alias" /><kbd>/</kbd></label><AliasFilterMenu onChange={setAliasFilter} value={aliasFilter} /></div>
-                <div className="asset-table-card"><table><thead><tr><th>资产 ({assets.count})</th><th>类型</th><th>Alias ({assets.aliasCount})</th><th aria-label="操作" /></tr></thead><tbody>{filteredAssets.map((asset) => <AssetRow asset={asset} detail={details[asset.id]} key={asset.id} onBind={(alias, account) => void changeAliasAccount(alias, account)} onConnect={() => void connectAsset(asset)} onConnectAlias={(alias) => void connectAlias(asset, alias)} onConnectSFTP={() => void connectAsset(asset, 'sftp')} onConnectAliasSFTP={(alias) => void connectAlias(asset, alias, 'sftp')} onCreateAlias={() => { setSelectedAssetID(asset.id); setAliasAsset(asset) }} onDeleteAlias={setPendingAliasDeletion} onEditAlias={(alias) => setAliasEditor({ asset, alias })} onEnsureDetail={() => void run(async () => { await ensureDetail(asset) })} onSelect={() => setSelectedAssetID(asset.id)} selected={asset.id === selectedAsset?.id} />)}</tbody></table>{filteredAssets.length === 0 ? <div className="table-empty"><Search /><strong>没有符合条件的资产</strong><span>请调整搜索、筛选或 Organization。</span></div> : null}{assets.count > pageSize ? <div className="table-footer"><span>{offset + 1}–{Math.min(offset + assets.results.length, assets.count)} / {assets.count}</span><div><button className="button secondary small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button className="button secondary small" disabled={offset + assets.results.length >= assets.count} onClick={() => setOffset(offset + pageSize)}>下一页</button></div></div> : null}</div>
+                <div className="asset-toolbar"><label className="search-box"><Search /><input autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} ref={searchRef} role="searchbox" aria-label="搜索资产或 Alias" aria-description={searchDescription} title={searchDescription} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索名称、地址、Asset ID、Alias 或标签" /><kbd>/</kbd></label><AliasFilterMenu onChange={setAliasFilter} value={aliasFilter} /></div>
+                {assetSearch.openQuote && <SearchQuoteHint />}
+                <div className="asset-table-card"><table><thead><tr><th>资产 ({assets.count})</th><th>类型</th><th>Alias ({assets.aliasCount})</th><th aria-label="操作" /></tr></thead><tbody>{filteredAssets.map((asset) => <AssetRow asset={asset} tags={<TagSummary asset={asset} catalog={catalog} terms={assetSearch.terms} />} detail={details[asset.id]} key={asset.id} onBind={(alias, account) => void changeAliasAccount(alias, account)} onConnect={() => void connectAsset(asset)} onConnectAlias={(alias) => void connectAlias(asset, alias)} onConnectSFTP={() => void connectAsset(asset, 'sftp')} onConnectAliasSFTP={(alias) => void connectAlias(asset, alias, 'sftp')} onCreateAlias={() => { setSelectedAssetID(asset.id); setAliasAsset(asset) }} onDeleteAlias={setPendingAliasDeletion} onEditAlias={(alias) => setAliasEditor({ asset, alias })} onEnsureDetail={() => void run(async () => { await ensureDetail(asset) })} onSelect={() => setSelectedAssetID(asset.id)} selected={asset.id === selectedAsset?.id} />)}</tbody></table>{filteredAssets.length === 0 ? <div className="table-empty"><Search /><strong>没有符合条件的资产</strong><span>请调整搜索、筛选或 Organization。</span></div> : null}{assets.count > pageSize ? <div className="table-footer"><span>{offset + 1}–{Math.min(offset + assets.results.length, assets.count)} / {assets.count}</span><div><button className="button secondary small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>上一页</button><button className="button secondary small" disabled={offset + assets.results.length >= assets.count} onClick={() => setOffset(offset + pageSize)}>下一页</button></div></div> : null}</div>
               </>}
             </section>
-            {selectedAsset ? <AssetDetailPane asset={selectedAsset} detail={selectedDetail} error={detailErrors[`${profile}\0${organization}\0${selectedAsset.id}`]} onRetry={() => void ensureDetail(selectedAsset).catch(() => undefined)} onConnect={() => void connectAsset(selectedAsset)} onConnectSFTP={() => void connectAsset(selectedAsset, 'sftp')} onCopy={(value) => void copyText(value)} onCreateAlias={() => setAliasAsset(selectedAsset)} onBind={(alias, account) => void changeAliasAccount(alias, account)} onConnectAlias={(alias) => void connectAlias(selectedAsset, alias)} onConnectAliasSFTP={(alias) => void connectAlias(selectedAsset, alias, 'sftp')} onEditAlias={(alias) => setAliasEditor({ asset: selectedAsset, alias })} onDeleteAlias={setPendingAliasDeletion} /> : <aside className="detail-pane empty-detail"><Server /><span>选择一项资产查看详情</span></aside>}
+            {selectedAsset ? <AssetDetailPane asset={selectedAsset} tags={<AssetTags key={selectedAsset.id} asset={selectedAsset} profile={profile} organization={organization} catalog={catalog} onChange={changeTag} onManage={() => openSingleton('tags')} />} detail={selectedDetail} error={detailErrors[`${profile}\0${organization}\0${selectedAsset.id}`]} onRetry={() => void ensureDetail(selectedAsset).catch(() => undefined)} onConnect={() => void connectAsset(selectedAsset)} onConnectSFTP={() => void connectAsset(selectedAsset, 'sftp')} onCopy={(value) => void copyText(value)} onCreateAlias={() => setAliasAsset(selectedAsset)} onBind={(alias, account) => void changeAliasAccount(alias, account)} onConnectAlias={(alias) => void connectAlias(selectedAsset, alias)} onConnectAliasSFTP={(alias) => void connectAlias(selectedAsset, alias, 'sftp')} onEditAlias={(alias) => setAliasEditor({ asset: selectedAsset, alias })} onDeleteAlias={setPendingAliasDeletion} /> : <aside className="detail-pane empty-detail"><Server /><span>选择一项资产查看详情</span></aside>}
           </div>
         ) : null}
 
@@ -1343,6 +1380,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
 
         {activeTab?.kind === 'profiles' ? <section className="full-pane"><PageHeading eyebrow="连接上下文" title="Profile" description="管理 JumpServer 站点和认证状态。"><button className="button primary" onClick={() => setProfileDialog(true)}><Plus />添加 Profile</button></PageHeading><div className="profile-grid">{bootstrap.profiles.map((item) => <article className={item.name === profile ? 'profile-card current' : 'profile-card'} key={item.name}><div className="profile-card-top"><div className="profile-icon"><Layers3 /></div>{item.name === profile ? <span className="badge">使用中</span> : <button className="button secondary small" onClick={() => void run(async () => { await backend.useProfile(item.name); await reloadBootstrap(item.name) })}>启用</button>}</div><h2>{item.name}</h2><dl><div><dt>认证</dt><dd className={item.auth.loggedIn ? 'auth-ok' : 'auth-warn'}>{item.auth.loggedIn ? <><span className="status-dot" />已认证</> : <><ShieldAlert />需要登录</>}</dd></div><div><dt>Server URL</dt><dd className="profile-server-url" title={item.url}><span>{item.url}</span><button aria-label={`复制 ${item.name} Server URL`} className="profile-url-copy" onClick={() => void copyText(item.url)} title="复制 Server URL" type="button"><Copy /></button></dd></div></dl><div className="profile-card-actions">{item.auth.loggedIn ? <><button className="button ghost small" disabled={refreshingProfiles.has(item.name)} onClick={() => void refreshProfileAuth(item.name)}><RefreshCcw className={refreshingProfiles.has(item.name) ? 'spin' : ''} />{refreshingProfiles.has(item.name) ? '刷新中…' : '刷新认证'}</button><button className="button ghost small danger" onClick={() => setPendingProfileLogout(item)}><LogOut />退出</button></> : <button className="button primary small" onClick={() => void run(async () => setLoginAttempt(await backend.startLogin(item.name)))}><LogIn />登录</button>}<button aria-label={`编辑 ${item.name} Profile`} className="button ghost small" onClick={() => setEditingProfile(item)}><Pencil />编辑</button><button aria-label={`删除 ${item.name} Profile`} className="button ghost small danger" onClick={() => setPendingProfileDeletion(item)}><Trash2 />删除</button></div></article>)}{bootstrap.profiles.length === 0 ? <EmptyState title="尚未创建 Profile" action="添加 Profile" onAction={() => setProfileDialog(true)} /> : null}</div></section> : null}
 
+        {workspace.tabs.some(tab => tab.kind === 'tags') ? <TagManagement catalog={catalog} hidden={activeTab?.kind !== 'tags'} onChange={changeTag} /> : null}
         <MCPWorkspace backend={backend.mcp} hidden={activeTab?.kind !== 'mcp'} preferences={bootstrap.preferences} onSavePreferences={next => void savePreferences(next)} onStatusChange={value => setMCPRunning(value.state === 'running' || value.state === 'external')} onTerminalStyle={() => { openSingleton('settings'); setTerminalStyleRequest(n => n + 1) }} />
         {workspace.tabs.some((tab) => tab.kind === 'settings') ? <SettingsView terminalStyleRequest={terminalStyleRequest} hidden={activeTab?.kind !== 'settings'} backend={backend} fontFamilies={terminalFontFamilies} onLicense={() => void run(async () => { setLicenseText(await backend.licenseText()); setLicenseOpen(true) })} onOpenConfig={() => void run(backend.openConfig)} onSave={(next) => void savePreferences(next)} preferences={bootstrap.preferences} version={bootstrap.version} /> : null}
       </section>
@@ -1351,7 +1389,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
       {aliasEditor ? <EditAliasDialog alias={aliasEditor.alias} asset={aliasEditor.asset} onCancel={() => setAliasEditor(null)} onSave={(name) => void renameAliasForAsset(aliasEditor.alias, name)} /> : null}
       {pendingAliasDeletion ? <DeleteAliasDialog alias={pendingAliasDeletion} onCancel={() => setPendingAliasDeletion(null)} onConfirm={() => void deleteAlias(pendingAliasDeletion)} /> : null}
       {pendingConnection ? <AccountDialog asset={pendingConnection.asset} accounts={pendingConnection.asset.accounts} onCancel={() => setPendingConnection(null)} onChoose={(account) => void run(() => startConnection(pendingConnection, account.id || account.username))} /> : null}
-      {quickOpen && !pendingConnection ? <QuickConnectDialog assets={displayedQuickResults} details={details} detailError={(asset) => detailErrors[`${profile}\0${organization}\0${asset.id}`]} onRetry={(asset) => run(async () => { await ensureDetail(asset) })} onCancel={() => { setQuickOpen(false); setQuickQuery('') }} onConnectAsset={connectAsset} onConnectAlias={connectAlias} query={quickQuery} setQuery={setQuickQuery} /> : null}
+      {quickOpen && !pendingConnection ? <QuickConnectDialog assets={displayedQuickResults} catalog={catalog} search={quickSearch} details={details} detailError={(asset) => detailErrors[`${profile}\0${organization}\0${asset.id}`]} onRetry={(asset) => run(async () => { await ensureDetail(asset) })} onCancel={() => { setQuickOpen(false); setQuickQuery('') }} onConnectAsset={connectAsset} onConnectAlias={connectAlias} query={quickQuery} setQuery={setQuickQuery} /> : null}
       {profileDialog ? <ProfileDialog onCancel={() => setProfileDialog(false)} onSave={addProfile} /> : null}
       {editingProfile ? <EditProfileDialog profile={editingProfile} onCancel={() => setEditingProfile(null)} onSave={(url) => updateProfileURL(editingProfile, url)} /> : null}
       {loginAttempt ? <LoginDialog attempt={loginAttempt} onCancel={() => void run(async () => { await backend.cancelLogin(loginAttempt.id); setLoginAttempt(null) })} onComplete={(callback) => void run(async () => { await backend.completeLogin(loginAttempt.id, callback); showInfo(`${loginAttempt.profile} 登录成功`); setLoginAttempt(null); await reloadBootstrap(); setDetails({}); setRefreshKey((value) => value + 1) })} /> : null}
@@ -1367,6 +1405,7 @@ function AppContent({ backend = wailsBackend }: AppProps) {
 }
 
 function tabIcon(tab: AppTab) {
+  if (tab.kind === 'tags') return <Tags />
   if (tab.kind === 'assets') return <Boxes />
   if (tab.kind === 'profiles') return <Layers3 />
   if (tab.kind === 'settings') return <Settings />
@@ -1518,6 +1557,7 @@ function TitleBar({ backend, activeTabID, auth, fullscreen, getAssetForDisplay, 
     <div className="titlebar-drag-region" onDoubleClick={toggleMaximized} />
     <nav aria-label="顶部快捷操作" className="titlebar-actions">
       <button aria-label="打开资产" className="titlebar-button" onClick={() => onOpenSingleton('assets')} title="资产" type="button"><Boxes /></button>
+      <button aria-label="打开标签管理" className="titlebar-button" onClick={() => onOpenSingleton('tags')} title="标签管理" type="button"><Tags /></button>
       <button
         aria-label={`打开 Profile，认证状态：${profile || '未选择 Profile'}，${auth.title}`}
         className="titlebar-button profile-auth-button"
@@ -1650,12 +1690,19 @@ function EmptyState({ action, onAction, title }: { action: string; onAction: () 
   return <div className="empty-state"><Server /><h2>{title}</h2><button className="button primary" onClick={onAction}>{action}</button></div>
 }
 
+const searchDescription = '可匹配资产名称、地址、ID、别名、标签值或标记名。空格分隔的关键词须全部命中，双引号可包裹含空格的短语。'
+
+function SearchQuoteHint() {
+  return <p className="search-quote-hint" role="status">双引号尚未闭合，已按当前短语预览。输入两个双引号可表示一个双引号。</p>
+}
+
 function isAssetRowControl(target: EventTarget | null) {
   return target instanceof Element && target.closest('button, select, input, textarea, a, [role="menuitem"]') !== null
 }
 
-function AssetRow({ asset, detail, onBind, onConnect, onConnectAlias, onConnectSFTP, onConnectAliasSFTP, onCreateAlias, onDeleteAlias, onEditAlias, onEnsureDetail, onSelect, selected }: {
+function AssetRow({ asset, detail, tags, onBind, onConnect, onConnectAlias, onConnectSFTP, onConnectAliasSFTP, onCreateAlias, onDeleteAlias, onEditAlias, onEnsureDetail, onSelect, selected }: {
   asset: Asset
+  tags: ReactNode
   detail?: AssetDetail
   onBind: (alias: Alias, account: string) => void
   onConnect: () => void
@@ -1669,7 +1716,7 @@ function AssetRow({ asset, detail, onBind, onConnect, onConnectAlias, onConnectS
   onSelect: () => void
   selected: boolean
 }) {
-  return <tr className={selected ? 'asset-row selected' : 'asset-row'} data-testid={`asset-row-${asset.id}`} onClick={(event) => { if (!isAssetRowControl(event.target)) onSelect() }}><td><div className="asset-identity"><div className="server-glyph"><AssetIcon asset={asset} /></div><div><strong>{asset.name}</strong><span>{asset.address}</span></div></div></td><td><span className="type-label">{asset.type || asset.category || 'Asset'}</span></td><td><div className="inline-alias-stack">{asset.aliases.map((alias) => <AssetAliasItem key={alias.name} alias={alias} detail={detail} onBind={onBind} onConnectAlias={onConnectAlias} onConnectAliasSFTP={onConnectAliasSFTP} onEditAlias={onEditAlias} onDeleteAlias={onDeleteAlias} onEnsureDetail={onEnsureDetail} />)}{asset.aliases.length === 0 ? <button className="inline-add-alias" aria-label="创建 Alias" onClick={onCreateAlias}><Plus />创建 Alias</button> : null}</div></td><td><AssetRowActions asset={asset} detail={detail} onConnectSFTP={onConnectSFTP} onConnect={onConnect} onCreateAlias={onCreateAlias} /></td></tr>
+  return <tr className={selected ? 'asset-row selected' : 'asset-row'} data-testid={`asset-row-${asset.id}`} onClick={(event) => { if (!isAssetRowControl(event.target)) onSelect() }}><td><div className="asset-identity"><div className="server-glyph"><AssetIcon asset={asset} /></div><div><strong>{asset.name}</strong><span className="asset-address">{asset.address}</span>{tags}</div></div></td><td><span className="type-label">{asset.type || asset.category || 'Asset'}</span></td><td><div className="inline-alias-stack">{asset.aliases.map((alias) => <AssetAliasItem key={alias.name} alias={alias} detail={detail} onBind={onBind} onConnectAlias={onConnectAlias} onConnectAliasSFTP={onConnectAliasSFTP} onEditAlias={onEditAlias} onDeleteAlias={onDeleteAlias} onEnsureDetail={onEnsureDetail} />)}{asset.aliases.length === 0 ? <button className="inline-add-alias" aria-label="创建 Alias" onClick={onCreateAlias}><Plus />创建 Alias</button> : null}</div></td><td><AssetRowActions asset={asset} detail={detail} onConnectSFTP={onConnectSFTP} onConnect={onConnect} onCreateAlias={onCreateAlias} /></td></tr>
 }
 
 interface AliasActions {
@@ -1707,8 +1754,9 @@ function AssetRowActions({ asset, detail, onConnect, onConnectSFTP, onCreateAlia
   </div>
 }
 
-function AssetDetailPane({ asset, detail, error, onRetry, onConnect, onConnectSFTP, onCopy, onCreateAlias, ...aliasActions }: AliasActions & {
+function AssetDetailPane({ asset, detail, tags, error, onRetry, onConnect, onConnectSFTP, onCopy, onCreateAlias, ...aliasActions }: AliasActions & {
   asset: Asset
+  tags: ReactNode
   detail?: AssetDetail
   error?: string
   onRetry: () => void
@@ -1727,6 +1775,7 @@ function AssetDetailPane({ asset, detail, error, onRetry, onConnect, onConnectSF
       <div><dt>授权协议</dt><dd className="asset-protocols">{detail ? detail.protocols.length ? detail.protocols.map((protocol) => <span className="badge outline" key={`${protocol.name}:${protocol.port}`}>{protocol.name.toUpperCase()} : {protocol.port}</span>) : '无' : failed ? '加载失败' : '加载中…'}</dd></div>
       <div><dt>Asset ID</dt><dd className="mono asset-id-value"><span className="asset-id-text" title={asset.id}>{asset.id}</span><button aria-label="复制 Asset ID" onClick={() => onCopy(asset.id)}><Copy /></button></dd></div>
     </dl>
+    {tags}
     {failed ? <div className="asset-protocol-notice" role="alert"><strong>资产详情加载失败</strong><p>{error}</p><button className="button secondary small" aria-label="重新加载资产详情" onClick={onRetry}><RotateCcw />重试</button></div> : null}
     {unsupported.length ? <div className="asset-protocol-notice"><p>JumpAccess 暂不支持 {unsupported.join('、')} 协议。</p><small>当前支持 SSH 和 SFTP，可继续查看资产和管理 Alias。</small></div> : null}
     {detail && detail.protocols.length === 0 ? <div className="asset-protocol-notice"><p>当前没有可用的授权协议。</p><small>请联系管理员检查资产授权。</small></div> : null}
@@ -2150,10 +2199,12 @@ function AccountDialog({ accounts, asset, onCancel, onChoose }: { accounts: Acco
   </Modal>
 }
 
-type QuickResult = { key: string; asset: Asset; alias?: Alias }
+type QuickResult = { key: string; asset: Asset; alias?: Alias; exact: boolean }
 
-function QuickConnectDialog({ assets, details, detailError, onRetry, onCancel, onConnectAlias, onConnectAsset, query, setQuery }: {
+function QuickConnectDialog({ assets, catalog, search, details, detailError, onRetry, onCancel, onConnectAlias, onConnectAsset, query, setQuery }: {
   assets: Asset[]
+  catalog: TagCatalog
+  search: ReturnType<typeof parseAssetSearch>
   details: Record<string, AssetDetail>
   detailError: (asset: Asset) => string | undefined
   onRetry: (asset: Asset) => Promise<void>
@@ -2167,13 +2218,15 @@ function QuickConnectDialog({ assets, details, detailError, onRetry, onCancel, o
   const [busy, setBusy] = useState(false)
   const connecting = useRef(false)
   const rows = useRef<(HTMLDivElement | null)[]>([])
-  const needle = query.trim().toLowerCase()
-  const matchesAsset = (asset: Asset) => [asset.id, asset.name, asset.address].some((value) => value.toLowerCase().includes(needle))
-  const visibleAssets = assets.filter((asset) => !details[asset.id] || supportsProtocol(details[asset.id], 'ssh') || supportsProtocol(details[asset.id], 'sftp'))
-  const results: QuickResult[] = [
-    ...visibleAssets.flatMap((asset) => asset.aliases.filter((alias) => matchesAsset(asset) || alias.name.toLowerCase().includes(needle)).map((alias) => ({ key: `alias-${asset.id}-${alias.name}`, asset, alias }))),
-    ...visibleAssets.filter(matchesAsset).map((asset) => ({ key: `asset-${asset.id}`, asset })),
-  ]
+  const results: QuickResult[] = []
+  for (const asset of assets) {
+    if (details[asset.id] && !supportsProtocol(details[asset.id], 'ssh') && !supportsProtocol(details[asset.id], 'sftp')) continue
+    const match = matchAsset(asset, search.terms, catalog)
+    if (!match) continue
+    for (const alias of match.aliases) results.push({ key: `alias-${asset.id}-${alias.name}`, asset, alias, exact: match.exact })
+    if (match.direct) results.push({ key: `asset-${asset.id}`, asset, exact: match.exact })
+  }
+  results.sort((a, b) => Number(b.exact) - Number(a.exact) || Number(!!b.alias) - Number(!!a.alias))
   const selectedIndex = Math.max(0, selection.query === query ? results.findIndex((item) => item.key === selection.key) : 0)
   const selected = results[selectedIndex]
 
@@ -2226,7 +2279,7 @@ function QuickConnectDialog({ assets, details, detailError, onRetry, onCancel, o
       event.stopPropagation()
       if (event.key === 'Escape') onCancel()
       else if (event.key === 'Enter') {
-        if (selected && !event.repeat) void connect(selected, event.shiftKey ? 'sftp' : 'ssh')
+        if (!search.openQuote && selected && !event.repeat) void connect(selected, event.shiftKey ? 'sftp' : 'ssh')
       } else if (results.length) {
         const next = (selectedIndex + (event.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length
         setSelection({ query, key: results[next].key })
@@ -2237,7 +2290,8 @@ function QuickConnectDialog({ assets, details, detailError, onRetry, onCancel, o
   })
 
   return <Modal title="快速连接" className="quick-connect-modal" onClose={onCancel} closeOnEscape>
-      <label className="quick-search"><Search /><input autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} autoFocus role="combobox" aria-label="搜索资产或别名" aria-expanded="true" aria-haspopup="grid" aria-controls="quick-results" aria-activedescendant={selected ? `quick-result-${selectedIndex}` : undefined} aria-describedby="quick-keyboard-help" value={query} onChange={(event) => { setSelection({ query: event.target.value, key: '' }); setQuery(event.target.value) }} placeholder="名称、地址、Asset ID 或 Alias" /></label>
+      <label className="quick-search"><Search /><input autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} autoFocus role="combobox" aria-label="搜索资产或别名" aria-description={searchDescription} title={searchDescription} aria-expanded="true" aria-haspopup="grid" aria-controls="quick-results" aria-activedescendant={selected ? `quick-result-${selectedIndex}` : undefined} aria-describedby="quick-keyboard-help" value={query} onChange={(event) => { setSelection({ query: event.target.value, key: '' }); setQuery(event.target.value) }} placeholder="名称、地址、Asset ID、Alias 或标签" /></label>
+      {search.openQuote && <SearchQuoteHint />}
       <div className="quick-results" id="quick-results" role="grid" aria-label="连接目标" aria-busy={busy}>
         {results.map((item, index) => {
           const name = item.alias?.name || item.asset.name
@@ -2251,6 +2305,7 @@ function QuickConnectDialog({ assets, details, detailError, onRetry, onCancel, o
                 <span className="quick-result-meta"> {item.asset.address}</span>
                 <span className="quick-result-meta"> {status.label}</span>
               </span>
+              <TagSummary catalog={catalog} asset={item.asset} terms={search.terms} onlyMatches limit={1} />
             </div>
             <div className="quick-result-actions" role="gridcell">
               {(['ssh', 'sftp'] as const).map((protocol) => <button key={protocol} className="button secondary small" type="button" aria-label={`${name}：连接 ${protocol.toUpperCase()}`} title={unavailable(item, protocol) || `连接 ${protocol.toUpperCase()}`} disabled={busy || !!unavailable(item, protocol)} onFocus={() => setSelection({ query, key: item.key })} onClick={(event) => { event.stopPropagation(); void connect(item, protocol) }}>{protocol === 'ssh' ? <TerminalSquare /> : <FolderOpen />}{protocol.toUpperCase()}</button>)}

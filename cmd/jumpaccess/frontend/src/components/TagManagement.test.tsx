@@ -1,0 +1,102 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+import type { TagCatalog, TagDefinition } from '../lib/tags'
+import { TagManagement } from './TagManagement'
+
+const purpose: TagDefinition = {
+  id: 'purpose', name: '用途', type: 'string', multi: true, color: '#9952D8', scopes: [], options: [],
+}
+const env: TagDefinition = {
+  ...purpose, id: 'env', name: '环境', type: 'enum', multi: false,
+  options: [{ id: 'prod', name: '生产', color: '#E4484F' }, { id: 'dev', name: '开发', color: '' }],
+}
+const catalog: TagCatalog = {
+  revision: 2, definitions: [purpose, env],
+  records: { first: { purpose: ['不可出现在预览中的值', 'API'] }, second: { purpose: ['Web'] } },
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const preview = () => screen.getByRole('group', { name: '标签预览' })
+
+test('预览使用值类型示例，不取资产值，未使用的标签也能预览', () => {
+  render(<TagManagement catalog={catalog} onChange={vi.fn()} />)
+  expect(preview()).toHaveTextContent('预览')
+  expect(preview()).toHaveTextContent('示例文本')
+  expect(screen.queryByText('不可出现在预览中的值')).not.toBeInTheDocument()
+  for (const [type, sample] of [['number', '123'], ['boolean', '是'], ['flag', '用途']]) {
+    fireEvent.change(screen.getByLabelText('值类型'), { target: { value: type } })
+    expect(preview()).toHaveTextContent(sample)
+  }
+  fireEvent.click(button('管理环境'))
+  expect(preview()).toHaveTextContent('生产')
+  expect(preview()).toHaveTextContent('开发')
+})
+
+test('默认颜色和枚举选项提供色块、自定义色及跟随默认，保留选项 ID 和范围', async () => {
+  const onChange = vi.fn().mockResolvedValue(catalog)
+  render(<TagManagement catalog={catalog} onChange={onChange} />)
+  fireEvent.click(button('管理环境'))
+  fireEvent.click(button(/^默认颜色/))
+  const palette = within(screen.getByRole('group', { name: '预设颜色' }))
+  expect(palette.getAllByRole('button')).toHaveLength(12)
+  expect(palette.getByRole('button', { name: '蓝色' }).querySelector('.tag-swatch')).toHaveStyle({ backgroundColor: '#357CE9' })
+  fireEvent.click(button('自定义颜色'))
+  fireEvent.change(screen.getByLabelText('HEX'), { target: { value: '#1A2B3C' } })
+  fireEvent.click(button('确定'))
+  expect(button(/^开发颜色/)).toHaveTextContent('跟随默认')
+  expect(button(/^开发颜色/).querySelector('.tag-swatch')).toHaveStyle({ backgroundColor: '#1A2B3C' })
+  expect(button(/^生产颜色/).querySelector('.tag-swatch')).toHaveStyle({ backgroundColor: '#E4484F' })
+  fireEvent.click(button(/^生产颜色/))
+  fireEvent.click(button('跟随默认'))
+  fireEvent.change(screen.getByDisplayValue('开发'), { target: { value: '研发' } })
+  fireEvent.click(button(/^适用范围/))
+  fireEvent.click(screen.getByLabelText('Linux'))
+  fireEvent.click(screen.getByLabelText('数据库'))
+  fireEvent.click(button('保存'))
+  expect(onChange).toHaveBeenCalledWith({
+    revision: 2, action: 'save', definition: {
+      ...env, color: '#1A2B3C', scopes: ['type:linux', 'category:database'],
+      options: [{ id: 'prod', name: '生产', color: '' }, { id: 'dev', name: '研发', color: '' }],
+    },
+  })
+  await screen.findByText('已保存')
+})
+
+test('删除提示按所有本地资产去重并计入全部标签值，取消时不写入', async () => {
+  const onChange = vi.fn().mockResolvedValue({ ...catalog, definitions: [env] })
+  render(<TagManagement catalog={catalog} onChange={onChange} />)
+  fireEvent.click(button('删除标签'))
+  const confirm = screen.getByRole('dialog', { name: '删除标签' })
+  expect(confirm).toHaveTextContent('2 台资产')
+  expect(confirm).toHaveTextContent('3 条')
+  expect(confirm).toHaveTextContent('无法撤销')
+  fireEvent.click(within(confirm).getByText('取消'))
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(button('删除标签'))
+  fireEvent.click(button('确认删除'))
+  expect(onChange).toHaveBeenCalledWith({ action: 'delete', revision: 2, tagId: 'purpose' })
+  await screen.findByText('已删除')
+})
+
+test('外部更新不应丢弃本地定义草稿或覆盖最新定义', () => {
+  const onChange = vi.fn()
+  const { rerender } = render(<TagManagement catalog={catalog} onChange={onChange} />)
+  fireEvent.change(screen.getByLabelText('标签名称'), { target: { value: '本地草稿' } })
+  const fresh = { ...catalog, revision: 3, definitions: [{ ...purpose, name: '其他入口改名' }] }
+  rerender(<TagManagement catalog={fresh} onChange={onChange} />)
+  expect(screen.getByLabelText('标签名称')).toHaveValue('本地草稿')
+  expect(button('保存')).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('已更新')
+  fireEvent.click(button('取消'))
+  expect(screen.getByLabelText('标签名称')).toHaveValue('其他入口改名')
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+test('选择自定义颜色后可用键盘微调，取消不修改默认色', () => {
+  render(<TagManagement catalog={catalog} onChange={vi.fn()} />)
+  fireEvent.click(button(/^默认颜色/))
+  fireEvent.click(button('自定义颜色'))
+  fireEvent.keyDown(button(/调整饱和度/), { key: 'ArrowDown' })
+  expect(screen.getByLabelText('HEX')).not.toHaveValue(purpose.color)
+  fireEvent.keyDown(screen.getByLabelText('HEX'), { key: 'Escape' })
+  expect(button(/^默认颜色/)).toHaveTextContent('紫色')
+})

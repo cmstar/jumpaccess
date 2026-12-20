@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react'
 import type { Alias, Asset, AssetDetail, Backend } from '../lib/backend'
+import { tagSearchValues, type TagCatalog } from '../lib/tags'
+import { searchAssets } from './assetSearch'
 
 const limit = 20
 const allOrganizations = '00000000-0000-0000-0000-000000000000'
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
-export function filterQuickAssets(assets: Asset[], query: string): Asset[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return assets.slice(0, limit)
-  const matches = assets.filter(asset => [asset.id, asset.name, asset.address, ...asset.aliases.map(alias => alias.name)]
-    .some(value => value.toLowerCase().includes(needle)))
-  // 完整别名优先，避免刚补查的唯一目标被前 20 条模糊结果挡住。
-  const exact = (asset: Asset) => asset.aliases.some(alias => alias.name.toLowerCase() === needle)
-  return matches.sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, limit)
+export function filterQuickAssets(assets: Asset[], terms: string[], catalog: TagCatalog): Asset[] {
+  return searchAssets(assets, terms, catalog, true).slice(0, limit)
 }
 
 interface SearchOptions {
@@ -23,6 +19,8 @@ interface SearchOptions {
   generation: number
   enabled: boolean
   query: string
+  terms: string[]
+  catalog: TagCatalog
   loaded: Asset[]
   setLoaded: Dispatch<SetStateAction<Asset[]>>
   setDetails: Dispatch<SetStateAction<Record<string, AssetDetail>>>
@@ -64,10 +62,10 @@ function matchAliasTargets(aliases: Alias[], loaded: Asset[], needle: string, or
       updated.set(asset.id, { ...current, aliases: [...current.aliases.filter(item => item.name !== alias.name), alias] })
     }
   }
-  return { targets, updated, hasMatches: matches.length > 0 }
+  return { targets, updated }
 }
 
-export function useQuickSearch({ backend, profile, organization, site, generation, enabled, query, loaded, setLoaded, setDetails, setResults, onError }: SearchOptions) {
+export function useQuickSearch({ backend, profile, organization, site, generation, enabled, query, terms, catalog, loaded, setLoaded, setDetails, setResults, onError }: SearchOptions) {
   // 打开窗口时重新读取本地配置，输入变化时共享仍在途的同一目标查询。
   const session = useMemo(() => ({
     aliases: undefined as Promise<Alias[]> | undefined,
@@ -79,9 +77,18 @@ export function useQuickSearch({ backend, profile, organization, site, generatio
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    const needle = query.trim().toLowerCase()
+    const needle = terms[0] ?? ''
+    const combined = terms.length > 1 || /\s/.test(needle)
 
     async function search() {
+      // 多词可分布在资产、别名和不同标签上，由后端合并后再截取前 20 台。
+      if (combined) {
+        const remote = await backend.quickSearch({ profile, organization, query, limit })
+        if (cancelled) return
+        if (!loadedRef.current.length) setResults(remote)
+        else if (remote.length) setLoaded(current => [...new Map([...current, ...remote].map(asset => [asset.id, asset])).values()])
+        return
+      }
       let aliases: Alias[] = []
       if (needle) {
         session.aliases ??= backend.listAliases(profile, organization).catch(reason => {
@@ -93,7 +100,7 @@ export function useQuickSearch({ backend, profile, organization, site, generatio
       }
       const known = loadedRef.current
       if (!needle && known.length) return
-      const { targets, updated, hasMatches } = matchAliasTargets(aliases, known, needle, organization)
+      const { targets, updated } = matchAliasTargets(aliases, known, needle, organization)
       const requests = Array.from(targets, ([key, target]) => {
         let request = session.pending.get(key)
         if (!request) {
@@ -103,8 +110,13 @@ export function useQuickSearch({ backend, profile, organization, site, generatio
         }
         return request
       })
-      const textSearch = known.length ? [] : backend.quickSearch({
-        profile, organization, query: query.trim(), limit, ...(hasMatches ? { skipAliasLookup: true } : {}),
+      // 当前站点的授权列表由 Go 后端核对。不能把全局标签记录里的 UUID 发给该站点。
+      const loadedIDs = new Set(known.map(asset => asset.id.toLowerCase()))
+      const missingTags = known.length && needle && Object.keys(catalog.records).some(id =>
+        !loadedIDs.has(id) && tagSearchValues(catalog, id).some(value => value.toLowerCase().includes(needle)),
+      )
+      const textSearch = known.length && !missingTags ? [] : backend.quickSearch({
+        profile, organization, query: query.trim(), limit,
       }).catch(reason => {
         if (!cancelled) onError(reason)
         return []
@@ -118,7 +130,7 @@ export function useQuickSearch({ backend, profile, organization, site, generatio
       }
       if (!known.length) setResults(remote)
       if (details.length) setDetails(current => ({ ...current, ...Object.fromEntries(details.map(item => [item.id, item])) }))
-      if (details.length || updated.size) {
+      if (details.length || updated.size || (known.length && remote.length)) {
         setLoaded(current => {
           const merged = new Map(current.map(item => [item.id, item]))
           for (const asset of [...remote, ...updated.values(), ...details]) merged.set(asset.id, asset)
@@ -129,5 +141,5 @@ export function useQuickSearch({ backend, profile, organization, site, generatio
 
     const timer = window.setTimeout(() => { void search().catch(reason => { if (!cancelled) onError(reason) }) }, 160)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [backend, enabled, hasLoaded, organization, profile, query, session, setDetails, setLoaded, setResults, onError])
+  }, [backend, enabled, hasLoaded, organization, profile, query, terms, catalog, session, setDetails, setLoaded, setResults, onError])
 }
