@@ -48,6 +48,12 @@ try {
 
   async function capture(name) {
     if (name.startsWith('assets-')) {
+      const detail = page.getByRole('complementary', { name: '资产详情' })
+      await detail.getByRole('button', { name: '连接 prod-web-01', exact: true }).waitFor()
+      for (const value of ['生产', 'Order API', '10.0.0.8', '10.0.1.8', '重点关注']) {
+        await detail.getByText(value, { exact: true }).waitFor()
+      }
+      if (await page.locator('.asset-row .tag-summary').count() !== 5) throw new Error('演示资产列表的五台资产都应显示标签。')
       const wrapped = await page.locator('.asset-table-card .inline-alias-item').evaluateAll(items => items.some(item => {
         const label = item.querySelector('.inline-alias-name').getBoundingClientRect()
         const actions = item.querySelector('.inline-alias-actions').getBoundingClientRect()
@@ -73,24 +79,37 @@ try {
   if (!onlyMCP) {
     await start()
     await page.getByRole('row').filter({ hasText: 'prod-web-01' }).locator('td').first().click()
-    await page.getByRole('complementary', { name: '资产详情' }).getByRole('button', { name: '连接 prod-web-01', exact: true }).waitFor()
     await capture('assets-light.png')
 
     await page.getByRole('button', { name: '打开设置', exact: true }).click()
     await page.getByRole('button', { name: '深色', exact: true }).click()
     await page.waitForFunction(() => document.documentElement.classList.contains('dark') || document.body.classList.contains('dark'))
-    await page.getByRole('button', { name: '打开资产', exact: true }).click()
+    await page.getByRole('button', { name: '关闭 设置 Tab', exact: true }).click()
     await capture('assets-dark.png')
+
+    await start()
+    await page.getByRole('button', { name: '打开标签管理', exact: true }).click()
+    const directory = page.getByRole('navigation', { name: '标签列表' })
+    await directory.getByRole('button', { name: '管理环境', exact: true }).click()
+    await page.getByRole('group', { name: '标签预览' }).getByText('生产', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '生产颜色，跟随默认', expanded: false }).waitFor()
+    await page.getByRole('button', { name: '测试颜色，橙色', expanded: false }).waitFor()
+    if (await directory.getByRole('button').count() !== 6) throw new Error('标签管理应展示六种演示标签。')
+    const form = await page.locator('.tag-form').boundingBox()
+    const app = await page.locator('.app-shell').boundingBox()
+    if (!form || !app || form.y < app.y || form.y + form.height > app.y + app.height) throw new Error('标签管理截图应完整展示枚举选项和保存按钮。')
+    await capture('tag-management.png')
 
     await start()
     await page.getByRole('button', { name: '新建连接', exact: true }).click()
     const quickDialog = page.getByRole('dialog', { name: '快速连接', exact: true })
-    await quickDialog.getByRole('combobox', { name: '搜索资产或别名', exact: true }).fill('prod')
-    await quickDialog.getByText('（deploy）', { exact: true }).waitFor()
+    await quickDialog.getByRole('combobox', { name: '搜索资产或别名', exact: true }).fill('prod 生产')
     await quickDialog.getByText('（dba）', { exact: true }).waitFor()
+    await quickDialog.getByText('连接时选择账号', { exact: true }).waitFor()
     const quickTargets = await quickDialog.locator('.quick-result-text strong').allTextContents()
-    const expectedQuickTargets = ['web', 'ops', 'web-any', 'prod-db', 'prod-web-01']
-    if (JSON.stringify(quickTargets) !== JSON.stringify(expectedQuickTargets)) throw new Error('快速连接截图应展示 prod 搜索得到的多个别名和资产结果。')
+    const expectedQuickTargets = ['prod-db', 'prod-web-01']
+    if (JSON.stringify(quickTargets) !== JSON.stringify(expectedQuickTargets)) throw new Error('快速连接应展示 prod 生产 同时命中的别名和资产。')
+    if (await quickDialog.getByRole('row').filter({ has: page.getByText('生产', { exact: true }) }).count() !== 2) throw new Error('两条快速连接结果都应展示命中的生产标签。')
     for (const target of expectedQuickTargets) {
       for (const protocol of ['SSH', 'SFTP']) {
         if (!await quickDialog.getByRole('button', { name: `${target}：连接 ${protocol}`, exact: true }).isEnabled()) throw new Error('快速连接截图中的账号与协议必须加载完成，并展示可用的 SSH/SFTP 入口。')

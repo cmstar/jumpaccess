@@ -40,28 +40,38 @@ GUI 默认不自动启动 MCP 服务；可在 MCP 配置页开启“随应用启
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/assets-light.png" width="420" alt="JumpAccess 资产列表与别名管理"><br>
-      <sub><b>资产与别名</b></sub>
+      <img src="docs/screenshots/assets-light.png" width="420" alt="浅色模式下的资产列表、别名和多值内网 IP 标签"><br>
+      <sub><b>资产列表（浅色）</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/quick-connect.png" width="420" alt="JumpAccess 快速连接"><br>
-      <sub><b>快速连接</b></sub>
+      <img src="docs/screenshots/assets-dark.png" width="420" alt="深色模式下的资产列表、别名和多值内网 IP 标签"><br>
+      <sub><b>资产列表（深色）</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/tag-management.png" width="420" alt="标签管理中的环境枚举、生产和测试选项及颜色预览"><br>
+      <sub><b>标签管理</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/quick-connect.png" width="420" alt="快速连接中用 prod 和生产标签组合查找别名与资产"><br>
+      <sub><b>快速连接与标签检索</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/ssh-terminal.png" width="420" alt="JumpAccess SSH 终端"><br>
+      <sub><b>SSH 终端</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/sftp-files.png" width="420" alt="JumpAccess SFTP 文件管理与传输进度"><br>
+      <sub><b>SFTP 文件管理</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/mcp-02-logs.png" width="420" alt="JumpAccess MCP Server 运行状态与调用日志"><br>
-      <sub><b>MCP Server</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/ssh-terminal.png" width="420" alt="JumpAccess SSH 终端"><br>
-      <sub><b>SSH 终端</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/sftp-files.png" width="420" alt="JumpAccess SFTP 文件管理与传输进度"><br>
-      <sub><b>SFTP 文件管理</b></sub>
+      <sub><b>MCP Server 调用日志</b></sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/terminal-settings.png" width="420" alt="JumpAccess 终端样式设置与预览"><br>
@@ -258,8 +268,9 @@ npm --prefix cmd/jumpaccess/frontend ci
 npm run demo
 ```
 
-打开终端提示的本地地址（默认 `http://127.0.0.1:3001`）。顶部可切换已配置环境、首次使用、登录过期和 MCP 首次配置场景，点击“重置演示”或刷新页面恢复初始数据。Profile、Alias、偏好和模拟文件操作仅保存在当前页面的内存中，不读取正式配置、Token 或本机文件，也不连接真实服务器。
+打开终端提示的本地地址（默认 `http://127.0.0.1:3001`）。顶部可切换已配置环境、首次使用、登录过期和 MCP 首次配置场景，点击“重置演示”或刷新页面恢复初始数据。Profile、Alias、标签、偏好和模拟文件操作仅保存在当前页面的内存中，不读取正式配置、Token 或本机文件，也不连接真实服务器。
 
+- “已配置环境”预置了 5 台资产和 6 种标签。可以在[标签管理](docs/screenshots/tag-management.png)中调整“环境”的枚举选项和颜色，也可以在资产详情中编辑多个内网 IP。
 - SSH 终端输入 `help` 查看示例命令，如 `ls`、`pwd`、`df -h`、`cat app.yaml`；只返回预设结果。
 - 模拟登录无需浏览器授权，在回调输入框填写 `demo` 即可。
 - SFTP 上传使用预置样例文件，支持目录操作、同名冲突、取消和重试；模拟下载不写入本机磁盘。
@@ -284,6 +295,6 @@ npm run screenshots -- --only=mcp --check
 
 MCP 截图涵盖配置与自动启动、详细日志和连接管理，并嵌入 [MCP Server 指南](docs/manual/agent-mcp.md#在-gui-中使用)。脚本从首次配置场景出发，通过真实界面生成 Token、保存配置并开启“随应用启动 MCP”；第一张图完整展示页头及两张限宽卡片，服务仍处于停止状态。随后切换详细级别并手动启动服务，展示同排的级别提示、样例日志和连接。日志使用终端样式中的系统等宽字体、14px 字号和 1.4 倍行高。MCP 截图中的 Token 显式标为 `DEMO_ONLY`。
 
-截图包含[快速连接搜索结果](docs/screenshots/quick-connect.png)：打开快速连接，输入 `prod`，展示匹配的多个别名和资产、登录账号及 SSH/SFTP 入口。
+在[快速连接](docs/screenshots/quick-connect.png)中输入 `prod 生产`，可以同时找到别名 `prod-db` 和资产 `prod-web-01`。两条结果都带有“生产”标签，并提供 SSH 和 SFTP 入口。
 
 截图不在 Agent 工作流程中，UI 发生变更后，需人工执行截图命令，或主动告知 Agent 执行截图，否则不会自动生成新的UI截图。
