@@ -9,9 +9,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cmstar/jumpaccess/internal/application/assetquery"
 	"github.com/cmstar/jumpaccess/internal/application/auth"
 	"github.com/cmstar/jumpaccess/internal/config"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 )
 
 type ConfigReader interface{ Load() (config.Config, error) }
@@ -30,10 +32,15 @@ type Queries struct {
 	config    ConfigReader
 	auth      AuthReader
 	resources ResourceReader
+	tagStore  tags.Store
 }
 
-func NewQueries(instance string, config ConfigReader, auth AuthReader, resources ResourceReader) *Queries {
-	return &Queries{instance: instance, cursorKey: []byte(rand.Text()), config: config, auth: auth, resources: resources}
+func NewQueries(instance string, config ConfigReader, auth AuthReader, resources ResourceReader, stores ...tags.Store) *Queries {
+	q := &Queries{instance: instance, cursorKey: []byte(rand.Text()), config: config, auth: auth, resources: resources}
+	if len(stores) > 0 {
+		q.tagStore = stores[0]
+	}
+	return q
 }
 
 type QueryError struct {
@@ -106,11 +113,12 @@ type ProfileView struct {
 	RefreshAvailable bool   `json:"refresh_available"`
 }
 type AssetView struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Type     string `json:"type"`
-	Category string `json:"category"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Address  string       `json:"address"`
+	Type     string       `json:"type"`
+	Category string       `json:"category"`
+	Tags     []tags.Group `json:"tags,omitempty"`
 }
 type AccountView struct {
 	ID       string   `json:"id"`
@@ -147,14 +155,15 @@ func (q *Queries) profile(name string) (config.Profile, error) {
 	return profile, nil
 }
 
-func (q *Queries) target(profile, organization string) error {
-	if _, err := q.profile(profile); err != nil {
-		return err
+func (q *Queries) target(profile, organization string) (config.Profile, error) {
+	p, err := q.profile(profile)
+	if err != nil {
+		return config.Profile{}, err
 	}
 	if !identifier.MatchString(organization) {
-		return invalid("必须明确指定有效的 Organization ID")
+		return config.Profile{}, invalid("必须明确指定有效的 Organization ID")
 	}
-	return nil
+	return p, nil
 }
 
 func (q *Queries) ListProfiles(ctx context.Context, input PageInput) (Page[ProfileView], error) {
@@ -208,17 +217,25 @@ func (q *Queries) ListOrganizations(ctx context.Context, input ProfilePageInput)
 }
 
 func (q *Queries) ListAssets(ctx context.Context, input AssetsInput) (Page[AssetView], error) {
-	if err := q.target(input.Profile, input.Organization); err != nil {
+	profile, err := q.target(input.Profile, input.Organization)
+	if err != nil {
 		return Page[AssetView]{}, err
 	}
 	if len(input.Search) > 1024 {
 		return Page[AssetView]{}, invalid("搜索条件过长")
 	}
+	if _, incomplete := tags.ParseSearch(input.Search); incomplete {
+		return Page[AssetView]{}, invalid("搜索条件中的双引号未闭合")
+	}
 	offset, limit, key, err := q.page(input.PageInput, "assets", input.Profile, input.Organization, input.Search)
 	if err != nil {
 		return Page[AssetView]{}, err
 	}
-	page, err := q.resources.ListAssets(ctx, input.Profile, input.Organization, input.Search, offset, limit)
+	catalog, err := q.tagStore.Load()
+	if err != nil {
+		return Page[AssetView]{}, queryError(err)
+	}
+	page, err := assetquery.List(ctx, q.resources, input.Profile, input.Organization, input.Search, offset, limit, profile.Aliases, catalog)
 	if err != nil {
 		return Page[AssetView]{}, queryError(err)
 	}
@@ -227,23 +244,38 @@ func (q *Queries) ListAssets(ctx context.Context, input AssetsInput) (Page[Asset
 	}
 	items := make([]AssetView, 0, len(page.Results))
 	for _, asset := range page.Results {
-		items = append(items, assetView(asset))
+		view := assetView(asset)
+		view.Tags = catalog.ForAsset(asset)
+		items = append(items, view)
 	}
 	return pageResult(q, items, page.Count, offset, key, input.Profile, input.Organization), nil
 }
 
-func (q *Queries) GetAsset(ctx context.Context, input AssetInput) (AssetResult, error) {
-	if err := q.target(input.Profile, input.Organization); err != nil {
-		return AssetResult{}, err
+func (q *Queries) readAsset(ctx context.Context, input AssetInput) (jumpserver.AssetDetail, error) {
+	if _, err := q.target(input.Profile, input.Organization); err != nil {
+		return jumpserver.AssetDetail{}, err
 	}
 	if !identifier.MatchString(input.AssetID) {
-		return AssetResult{}, invalid("必须指定有效的 Asset ID")
+		return jumpserver.AssetDetail{}, invalid("必须指定有效的 Asset ID")
 	}
 	asset, err := q.resources.GetAssetByID(ctx, input.Profile, input.Organization, input.AssetID)
+	if err != nil {
+		return jumpserver.AssetDetail{}, queryError(err)
+	}
+	return asset, nil
+}
+
+func (q *Queries) GetAsset(ctx context.Context, input AssetInput) (AssetResult, error) {
+	asset, err := q.readAsset(ctx, input)
+	if err != nil {
+		return AssetResult{}, err
+	}
+	catalog, err := q.tagStore.Load()
 	if err != nil {
 		return AssetResult{}, queryError(err)
 	}
 	result := AssetResult{Profile: input.Profile, Organization: input.Organization, Asset: assetView(asset.Asset), Accounts: accountViews(asset.Accounts), Protocols: make([]ProtocolView, 0, len(asset.Protocols))}
+	result.Asset.Tags = catalog.ForAsset(asset.Asset)
 	for _, protocol := range asset.Protocols {
 		result.Protocols = append(result.Protocols, ProtocolView{Name: protocol.Name, Port: protocol.Port})
 	}
@@ -255,12 +287,13 @@ func (q *Queries) ListAccounts(ctx context.Context, input AccountsInput) (Page[A
 	if err != nil {
 		return Page[AccountView]{}, err
 	}
-	asset, err := q.GetAsset(ctx, AssetInput{Profile: input.Profile, Organization: input.Organization, AssetID: input.AssetID})
+	asset, err := q.readAsset(ctx, AssetInput{Profile: input.Profile, Organization: input.Organization, AssetID: input.AssetID})
 	if err != nil {
 		return Page[AccountView]{}, err
 	}
-	sort.Slice(asset.Accounts, func(i, j int) bool { return asset.Accounts[i].ID < asset.Accounts[j].ID })
-	return pageResult(q, window(asset.Accounts, offset, limit), len(asset.Accounts), offset, key, input.Profile, input.Organization), nil
+	accounts := accountViews(asset.Accounts)
+	sort.Slice(accounts, func(i, j int) bool { return accounts[i].ID < accounts[j].ID })
+	return pageResult(q, window(accounts, offset, limit), len(accounts), offset, key, input.Profile, input.Organization), nil
 }
 
 func assetView(asset jumpserver.Asset) AssetView {

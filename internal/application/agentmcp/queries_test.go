@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/cmstar/jumpaccess/internal/application/auth"
+	"github.com/cmstar/jumpaccess/internal/application/connect"
 	"github.com/cmstar/jumpaccess/internal/config"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 )
 
 type queryAuth struct{}
@@ -86,6 +88,39 @@ func TestQueriesRequireExplicitTargetAndBindPagination(t *testing.T) {
 	cfg, _ := s.Store.Load()
 	if cfg.CurrentProfile != "human" || cfg.Profiles["agent"].Organization != "configured-org" {
 		t.Fatal("查询改变了当前选择")
+	}
+}
+
+func TestTagSearchRejectsIncompleteQuery(t *testing.T) {
+	q, _, _ := queryFixture(t)
+	_, err := q.ListAssets(t.Context(), AssetsInput{Profile: "agent", Organization: "org", Search: `"order`})
+	var problem *QueryError
+	if !errors.As(err, &problem) || problem.Code != "INVALID_ARGUMENT" {
+		t.Fatal("未闭合的引号应返回 INVALID_ARGUMENT", err)
+	}
+}
+
+func TestTagSearchDoesNotGrantAccessOrResolveConnectionTargets(t *testing.T) {
+	_, settings, resources := queryFixture(t)
+	store := tags.ForConfig(settings.Store.Path)
+	q := NewQueries("test", settings.Store, queryAuth{}, resources, store)
+	a := jumpserver.Asset{ID: "11111111-1111-4111-8111-111111111111", Name: "web"}
+	_, err := store.Apply(t.Context(), tags.Change{Action: "set", AssetID: a.ID, Definition: &tags.Definition{Name: "用途", Type: "string"}, Values: []string{"billing"}}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := AssetsInput{Profile: "agent", Organization: "org", Search: "billing"}
+	page, err := q.ListAssets(t.Context(), input)
+	if err != nil || page.Total != 0 || len(page.Items) != 0 {
+		t.Fatal("标签泄露了未授权资产", err)
+	}
+	resources.assets = append(resources.assets, a)
+	page, err = q.ListAssets(t.Context(), input)
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != a.ID || len(page.Items[0].Tags) != 1 {
+		t.Fatal("已授权资产的标签无法检索", err)
+	}
+	if _, err = q.uniqueAsset(t.Context(), input.Profile, input.Organization, input.Search); !errors.Is(err, connect.ErrAssetNotFound) {
+		t.Fatal("标签值被误作连接目标", err)
 	}
 }
 

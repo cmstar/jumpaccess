@@ -19,6 +19,7 @@ import (
 	"github.com/cmstar/jumpaccess/internal/credential"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
 	"github.com/cmstar/jumpaccess/internal/mcpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -155,6 +156,26 @@ func TestResourceToolsThroughHTTPAndMockJumpServer(t *testing.T) {
 			}
 		})
 	}
+	t.Run("只读查询返回本地标签并支持跨字段检索", func(t *testing.T) {
+		store := tags.ForConfig(settings.Store.Path)
+		_, err := store.Apply(ctx, tags.Change{Action: "set", AssetID: assetID, Definition: &tags.Definition{Name: "用途", Type: "string", Multi: true}, Values: []string{"Order API", "tag-private-value"}}, jumpserver.Asset{ID: assetID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := callOperation[agentmcp.Page[agentmcp.AssetView]](t, session, "list_assets", map[string]any{"profile": "work", "organization": "org", "search": `server "order api"`, "limit": 1})
+		if !page.OK || page.Data == nil || page.Data.Total != 1 || len(page.Data.Items) != 1 || page.Data.Items[0].ID != assetID || page.Data.NextCursor != "" {
+			t.Fatalf("检索未按授权资产、别名和标签过滤后分页: %+v", page.Data)
+		}
+		detail := callOperation[agentmcp.AssetResult](t, session, "get_asset", map[string]any{"profile": "work", "organization": "org", "asset_id": assetID})
+		if !detail.OK || detail.Data == nil {
+			t.Fatalf("读取标签详情失败: %+v", detail.Error)
+		}
+		for _, view := range []agentmcp.AssetView{page.Data.Items[0], detail.Data.Asset} {
+			if len(view.Tags) != 1 || view.Tags[0].Name != "用途" || !slices.Equal(view.Tags[0].Values, []string{"Order API", "tag-private-value"}) {
+				t.Fatalf("资产缺少标签: %+v", view)
+			}
+		}
+	})
 	t.Run("写入结果与后续别名查询", func(t *testing.T) {
 		info := callOperation[mcpserver.ServerInfo](t, session, "get_server_info", map[string]any{})
 		if !info.OK || info.Data == nil || !slices.Contains(info.Data.Capabilities, "set_alias") {
@@ -198,7 +219,7 @@ func TestResourceToolsThroughHTTPAndMockJumpServer(t *testing.T) {
 	foundError := false
 	for _, line := range logs {
 		foundError = foundError || line.Severity == "ERROR" && line.Detail == 1 && strings.Contains(line.Text, "code=AUTH_REQUIRED")
-		if strings.Contains(line.Text, "oauth-fixture") || strings.Contains(line.Text, token) || strings.Contains(line.Text, "192.0.2.1") {
+		if strings.Contains(line.Text, "oauth-fixture") || strings.Contains(line.Text, token) || strings.Contains(line.Text, "192.0.2.1") || strings.Contains(line.Text, "tag-private-value") {
 			t.Fatal("日志包含凭据或查询结果正文")
 		}
 	}
