@@ -43,6 +43,58 @@ https://www.npmjs.com/ for frontend packages, and from https://go.dev/ for the
 Go standard library and runtime.
 
 ===============================================================================
+Desktop asset product icons
+===============================================================================
+
+Product names and marks belong to their respective owners. JumpAccess uses them
+to identify asset types. Their inclusion does not imply sponsorship or endorsement.
+
+The following SVG assets include their upstream source and license notices.
+Source: https://github.com/jumpserver/luna/tree/3ae66911b74e19c10f0eeff205cee9013a75375b/public/icons
+  SVG Logos by Gil Barbara (CC0-1.0): linux, windows, macos, mysql, mariadb,
+    postgre (saved as postgresql), oracle, redis, mongodb, kubernetes
+  Simple Icons (CC0-1.0): clickhouse
+  Devicon (MIT): sqlserver
+
+Additional SVG Logos and Simple Icons assets (CC0-1.0):
+  ChatGPT (openai-icon.svg)
+  https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos/openai-icon.svg
+  Cisco, Huawei and VMware (fill colors added)
+  https://github.com/simple-icons/simple-icons/tree/f2d2ed1f1615f6a07958b923cad9454c6961e352/icons
+  https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+The following assets are provided under the Apache License, Version 2.0,
+reproduced below:
+  DB2 icon, DBeaver
+  https://github.com/dbeaver/dbeaver/blob/38bf9de7af777cd4959c6a92be4c983d4163e52b/plugins/org.jkiss.dbeaver.ext.db2/icons/db2_icon.svg
+  Dameng icon, mayfly-go
+  https://github.com/dromara/mayfly-go/blob/58acff45354db00b6a6361c38a728df8366ec7c6/frontend/src/assets/icon/db/dm.svg
+
+Devicon (Microsoft SQL Server)
+https://github.com/devicons/devicon/blob/master/icons/microsoftsqlserver/microsoftsqlserver-original.svg
+
+The MIT License (MIT)
+
+Copyright (c) 2015 konpa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+===============================================================================
 github.com/BurntSushi/toml v1.6.0
 ===============================================================================
 

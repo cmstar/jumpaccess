@@ -231,6 +231,7 @@ CLI 传输运行 `go test -race ./internal/zmodem ./internal/clitransfer ./inter
 ## 许可证与发布物
 
 - JumpAccess 自身采用根目录 `LICENSE` 中的 MIT License；README 只使用链接到该文件的许可证徽章，不另设重复章节。
+- 桌面资产的产品图标来自 `cmd/jumpaccess/frontend/src/assets/asset-icons/`，随前端构建打包。图标按小写类型标识命名，多个类型共用图标时在 `AssetIcon.tsx` 中声明别名。新增图标时核对来源和许可，保留文件内声明并更新 `THIRD-PARTY-NOTICES.txt`。类别通用图标继续使用 Lucide。
 - 当前 CLI 与 Windows／macOS GUI 的生产依赖使用 MIT、ISC、Apache-2.0、BSD-2-Clause 或 BSD-3-Clause，没有 GPL、AGPL、LGPL 等 copyleft 依赖。依赖版本、版权声明和完整条款汇总在 `THIRD-PARTY-NOTICES.txt`。
 - `LICENSE` 和 `THIRD-PARTY-NOTICES.txt` 通过 Go `embed` 编译进 `jumpctl`，`jumpctl licenses` 必须在单个可执行文件中保持可用；普通 `go build` 不需要复制额外文件即可保留可读声明。
 - 正式 ZIP、tar 或安装包仍应把两份文本作为独立文件一并分发，方便不执行程序的接收者阅读。嵌入是单文件分发的保障，不替代正式归档中的显式材料。

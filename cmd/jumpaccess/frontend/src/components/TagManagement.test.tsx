@@ -48,6 +48,35 @@ test('新建定义按类型采用与 CLI 一致的多值默认值，已有标签
   expect(multi()).toBeChecked()
 })
 
+test('适用范围的类别、类型和当前选择都有图标，复选框仍可按名称选择', () => {
+  render(<TagManagement catalog={catalog} onChange={vi.fn()} />)
+  const trigger = button(/^适用范围/)
+  fireEvent.click(trigger)
+  const reset = button('全部资产')
+  expect(reset.querySelector('svg')).toHaveClass('lucide-boxes')
+  for (const checkbox of screen.getAllByRole('checkbox', { name: /^(?!允许多值)/ })) {
+    expect(checkbox.closest('label')?.querySelector('svg, img')).toHaveAttribute('aria-hidden', 'true')
+  }
+  const host = screen.getByRole('checkbox', { name: '主机' })
+  const windows = screen.getByRole('checkbox', { name: 'Windows' })
+  expect(host.closest('label')?.querySelector('svg')).toHaveClass('lucide-server')
+  expect(windows.closest('label')?.querySelector('img')).toHaveAttribute('data-product', 'windows')
+  expect(screen.getByLabelText('LDAP').closest('label')?.querySelector('svg')).toHaveClass('lucide-contact')
+  const mysql = screen.getByLabelText('MySQL').closest('label')?.querySelector('img')
+  expect(mysql).toHaveAttribute('data-product', 'mysql')
+  expect(screen.getByLabelText('MariaDB').closest('label')?.querySelector('img')).toHaveAttribute('data-product', 'mariadb')
+  fireEvent.error(mysql!)
+  expect(screen.getByLabelText('MySQL').closest('label')?.querySelector('svg')).toHaveClass('lucide-database')
+  fireEvent.click(windows)
+  expect(trigger.querySelector('img')).toHaveAttribute('data-product', 'windows')
+  fireEvent.click(screen.getByLabelText('数据库'))
+  expect(trigger).toHaveAccessibleName('适用范围，Windows、数据库')
+  expect(trigger.querySelector('.lucide-boxes')).toBeInTheDocument()
+  fireEvent.click(reset)
+  expect(trigger).toHaveAccessibleName('适用范围，全部资产')
+  expect(windows).not.toBeChecked()
+})
+
 test('默认颜色和枚举选项提供色块、自定义色及跟随默认，保留选项 ID 和范围', async () => {
   const onChange = vi.fn().mockResolvedValue(catalog)
   render(<TagManagement catalog={catalog} onChange={onChange} />)

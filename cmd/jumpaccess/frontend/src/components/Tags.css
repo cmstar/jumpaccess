@@ -109,8 +109,8 @@
 .tag-directory svg,
 .tag-select svg,
 .tag-color-option svg { flex: none; width: 14px; height: 14px; }
-.tag-select svg { margin-left: auto; color: var(--muted); }
-.tag-select[aria-expanded="true"] svg { transform: rotate(180deg); }
+.tag-select > svg:last-child { margin-left: auto; color: var(--muted); }
+.tag-select[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .tag-select[aria-expanded="true"],
 :is(.tag-form, .asset-tags) :is(input, select):focus {
   outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
@@ -126,10 +126,15 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow);
 }
-.tag-scopes { display: grid; gap: 10px; justify-items: start; }
-.tag-scope-row { display: grid; gap: 8px; }
+.tag-scopes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; justify-items: start; }
+.tag-scopes .tag-check { min-width: 0; gap: 5px; overflow-wrap: anywhere; }
+.tag-scopes .tag-check input { flex: none; margin-right: 2px; }
+.tag-scopes .tag-check svg { flex: none; width: 15px; height: 15px; }
+.tag-scopes .tag-check input:checked + svg { color: var(--accent-strong); }
+.tag-scope-row { display: grid; min-width: 0; gap: 8px; }
 .tag-scope-row > .tag-check { font-weight: 650; }
-.tag-scope-row > div { display: flex; gap: 8px 14px; flex-wrap: wrap; padding-left: 16px; color: var(--muted); }
+.tag-scope-row > .tag-check svg { color: var(--accent-strong); }
+.tag-scope-row > div { display: flex; gap: 8px 14px; flex-wrap: wrap; padding-left: 23px; color: var(--muted); }
 .tag-option { display: grid; align-items: center; gap: 6px; margin-top: 7px; grid-template-columns: minmax(0, 1fr) minmax(128px, 36%) 28px; }
 .tag-option .tag-color { display: contents; }
 .tag-option .tag-palette { grid-column: 1 / -1; grid-row: 2; }

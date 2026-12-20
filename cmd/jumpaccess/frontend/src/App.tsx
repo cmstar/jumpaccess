@@ -1716,7 +1716,22 @@ function AssetRow({ asset, detail, tags, onBind, onConnect, onConnectAlias, onCo
   onSelect: () => void
   selected: boolean
 }) {
-  return <tr className={selected ? 'asset-row selected' : 'asset-row'} data-testid={`asset-row-${asset.id}`} onClick={(event) => { if (!isAssetRowControl(event.target)) onSelect() }}><td><div className="asset-identity"><div className="server-glyph"><AssetIcon asset={asset} /></div><div><strong>{asset.name}</strong><span className="asset-address">{asset.address}</span>{tags}</div></div></td><td><span className="type-label">{asset.type || asset.category || 'Asset'}</span></td><td><div className="inline-alias-stack">{asset.aliases.map((alias) => <AssetAliasItem key={alias.name} alias={alias} detail={detail} onBind={onBind} onConnectAlias={onConnectAlias} onConnectAliasSFTP={onConnectAliasSFTP} onEditAlias={onEditAlias} onDeleteAlias={onDeleteAlias} onEnsureDetail={onEnsureDetail} />)}{asset.aliases.length === 0 ? <button className="inline-add-alias" aria-label="创建 Alias" onClick={onCreateAlias}><Plus />创建 Alias</button> : null}</div></td><td><AssetRowActions asset={asset} detail={detail} onConnectSFTP={onConnectSFTP} onConnect={onConnect} onCreateAlias={onCreateAlias} /></td></tr>
+  const typeLabel = asset.type || asset.category || 'Asset'
+  return <tr className={selected ? 'asset-row selected' : 'asset-row'} data-testid={`asset-row-${asset.id}`} onClick={(event) => { if (!isAssetRowControl(event.target)) onSelect() }}>
+    <td className="asset-identity">
+      <strong>{asset.name}</strong>
+      <span className="asset-address">{asset.address}</span>
+      {tags}
+    </td>
+    <td>
+      <span className="type-label" title={typeLabel}>
+        <AssetIcon asset={asset} decorative />
+        <span>{typeLabel}</span>
+      </span>
+    </td>
+    <td><div className="inline-alias-stack">{asset.aliases.map((alias) => <AssetAliasItem key={alias.name} alias={alias} detail={detail} onBind={onBind} onConnectAlias={onConnectAlias} onConnectAliasSFTP={onConnectAliasSFTP} onEditAlias={onEditAlias} onDeleteAlias={onDeleteAlias} onEnsureDetail={onEnsureDetail} />)}{asset.aliases.length === 0 ? <button className="inline-add-alias" aria-label="创建 Alias" onClick={onCreateAlias}><Plus />创建 Alias</button> : null}</div></td>
+    <td><AssetRowActions asset={asset} detail={detail} onConnectSFTP={onConnectSFTP} onConnect={onConnect} onCreateAlias={onCreateAlias} /></td>
+  </tr>
 }
 
 interface AliasActions {

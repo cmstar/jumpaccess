@@ -1600,6 +1600,20 @@ test('切换 Profile 后忽略原 Profile 尚未完成的同步结果', async ()
   expect(screen.queryByText('staging 资产同步成功')).not.toBeInTheDocument()
 })
 
+test('资产列表仅在类型列显示产品图标，名称列保留资产名称和地址', async () => {
+  const asset = { ...assetPage.results[0], type: '视窗主机', typeValue: 'windows', category: '主机', categoryValue: 'host' }
+  const backend = makeBackend({ listAssets: vi.fn().mockResolvedValue({ ...assetPage, results: [asset] }) })
+  render(<App backend={backend} />)
+  const row = within(await screen.findByTestId('asset-row-asset-1'))
+  const identity = row.getAllByRole('cell')[0]
+  expect(identity).toHaveTextContent(asset.name)
+  expect(identity).toHaveTextContent(asset.address)
+  expect(identity.querySelector('img, [role="img"]')).toBeNull()
+  const cell = row.getByRole('cell', { name: '视窗主机' })
+  expect(cell.querySelector('img')).toHaveAttribute('aria-hidden', 'true')
+  expect(cell.querySelector('img')).toHaveAttribute('data-product', 'windows')
+})
+
 test.each([
   { type: 'MySQL', category: 'Database', protocols: [{ name: 'mysql', port: 3306 }], message: 'JumpAccess 暂不支持 MYSQL 协议。', ssh: false },
   { type: 'Windows', category: 'Host', protocols: [{ name: 'rdp', port: 3389 }, { name: 'SSH', port: 22 }], message: 'JumpAccess 暂不支持 RDP 协议。', ssh: true },
@@ -1613,7 +1627,7 @@ test.each([
   render(<App backend={backend} />)
   const pane = within(await screen.findByRole('complementary', { name: '资产详情' }))
   expect(await pane.findByText(message)).toBeInTheDocument()
-  expect(pane.getByRole('img', { name: `${type} 资产` })).toBeInTheDocument()
+  expect(pane.getByRole('img', { name: `${type} 资产` })).toHaveAttribute('data-product', type.toLowerCase())
   for (const protocol of protocols) expect(pane.getByText(`${protocol.name.toUpperCase()} : ${protocol.port}`)).toBeInTheDocument()
   expect(!!pane.queryByRole('button', { name: `连接 ${asset.name}` })).toBe(ssh)
   expect(pane.queryByRole('button', { name: `使用 SFTP 连接 ${asset.name}` })).not.toBeInTheDocument()

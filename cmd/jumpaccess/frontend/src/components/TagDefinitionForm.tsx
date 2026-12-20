@@ -1,25 +1,23 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, Minus, Plus } from 'lucide-react'
+import { Boxes, ChevronDown, Minus, Plus } from 'lucide-react'
 import { newTagDefinition, tagApplies, type TagCatalog, type TagDefinition, type TagOption } from '../lib/tags'
 import type { Asset } from '../lib/backend'
+import { assetTypeGroups } from '../model/assetTypes'
+import { AssetIcon } from './AssetIcon'
 import { TagChip, TagColor } from './TagColor'
 
 export const tagTypeNames = { string: '字符串', number: '数值', boolean: '布尔', flag: '标记', enum: '枚举' }
 
-const scopeGroups = [
-  ['host', '主机', ['Linux', 'Windows', 'Unix']],
-  ['database', '数据库', ['MySQL', 'MariaDB', 'PostgreSQL', 'Oracle', 'SQLServer', 'Redis', 'MongoDB', 'ClickHouse', 'Dameng', 'DB2']],
-  ['device', '网络设备', ['Cisco', 'Huawei', 'H3C', 'General']],
-  ['cloud', '云服务', ['K8s', 'Kubernetes', 'VMware', 'vSphere']],
-  ['web', 'Web', ['Website']],
-  ['ds', '目录服务', ['LDAP', 'ActiveDirectory']],
-  ['gpt', 'GPT', ['ChatGPT']],
-] as const
-
 const scopeLabels = new Map<string, string>()
-for (const [category, label, types] of scopeGroups) {
+for (const [category, label, types] of assetTypeGroups) {
   scopeLabels.set('category:' + category, label)
   for (const type of types) scopeLabels.set('type:' + type.toLowerCase(), type)
+}
+
+function ScopeIcon({ scope }: { scope?: string }) {
+  if (!scope) return <Boxes aria-hidden="true" />
+  const [kind, value] = scope.split(':')
+  return <AssetIcon decorative asset={{ category: kind === 'category' ? value : '', type: kind === 'type' ? value : '' }} />
 }
 
 function ScopeSelect({ scopes, onChange }: { scopes: string[]; onChange: (scopes: string[]) => void }) {
@@ -30,17 +28,21 @@ function ScopeSelect({ scopes, onChange }: { scopes: string[]; onChange: (scopes
     return <label className="tag-check" key={scope}>
       <input autoComplete="off" type="checkbox" checked={checked}
         onChange={() => onChange(checked ? scopes.filter(value => value !== scope) : [...scopes, scope])} />
+      <ScopeIcon scope={scope} />
       {scopeLabels.get(scope) || scope}
     </label>
   }
   return <div className="tag-field" onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
     适用范围
     <button type="button" className="tag-select" aria-expanded={open} aria-label={'适用范围，' + description} onClick={() => setOpen(!open)}>
+      <ScopeIcon scope={scopes.length === 1 ? scopes[0] : undefined} />
       <span title={description}>{description}</span><ChevronDown />
     </button>
     {open && <div className="tag-scopes">
-      <button type="button" className="button secondary small" aria-pressed={!scopes.length} onClick={() => onChange([])}>全部资产</button>
-      {scopeGroups.map(([category, , types]) => <div key={category} className="tag-scope-row">
+      <button type="button" className="button secondary small" aria-pressed={!scopes.length} onClick={() => onChange([])}>
+        <ScopeIcon />全部资产
+      </button>
+      {assetTypeGroups.map(([category, , types]) => <div key={category} className="tag-scope-row">
         {choose('category:' + category)}
         <div>{types.map(type => choose('type:' + type.toLowerCase()))}</div>
       </div>)}
