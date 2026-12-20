@@ -25,6 +25,8 @@ JumpAccess 是一个面向 [JumpServer](https://github.com/jumpserver/jumpserver
 
 当前源码中的 CLI 和 GUI 都可以承载同一套 Streamable HTTP MCP 服务。CLI 使用 `jumpctl mcp config` 查看配置，带 `--rotate-token` 等修改选项时保存并回显配置；使用 `jumpctl mcp serve` 前台运行并持续输出调用日志，`jumpctl mcp status` 查看状态。GUI 通过顶部“MCP”快捷入口打开独立工作区，提供日志、连接和配置页面，以及手动启动、停止和重启。Token 与监听设置统一保存至 `config.toml`，CLI 配置查看和保存后回显直接显示完整 Token；配置修改在下次启动或重启时生效。同一应用数据目录只运行一个实例，多个 Agent 可以共用服务。访问资产前需要完成相应 Profile 的 JumpServer 登录。操作步骤见 [MCP Server 指南](docs/manual/agent-mcp.md)。
 
+默认通过 Bearer 请求头鉴权。仅监听本机且关闭局域网访问时，可在 GUI 开启“允许通过 URL 传递 Token”，或执行 `jumpctl mcp config --allow-url-token=true`。启动或重启服务后，Agent 可[只用一个地址接入](docs/manual/agent-mcp.md#只用一个地址接入本机服务)，无需设置环境变量。此选项默认关闭，含 Token 的地址请妥善保管。
+
 两个宿主共用资源查询、SSH 连接复用、非交互命令执行、长任务与输出查询、超时和取消。工作目录与环境随命令传入；同一共享连接同时执行一条命令。默认远端时限要求目标具备已验证的 POSIX/Python 3 能力；显式选择本地时限时，停止跟踪不代表远端已停止。
 
 Agent 可用 `set_alias` 创建或整体替换本地资产别名，参数与 `jumpctl alias set` 一致，见[设置资产别名](docs/manual/agent-mcp.md#设置资产别名)。已知别名、资产名称、地址或 UUID 时，Agent 可使用 `target.name` 直接连接，省略 Profile 时读取当前配置；目标或账号不唯一时再按错误提示查询和选择。首次连接仍需调用 `get_server_info` 获取请求键所需的实例与代号，无需固定枚举 Profile、别名和资产；详见[按名称直接连接](docs/manual/agent-mcp.md#按名称直接连接)。

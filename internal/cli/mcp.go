@@ -48,7 +48,7 @@ func newMCPCommand(deps Dependencies) *cobra.Command {
 		Long: "不带修改选项时显示配置；指定修改选项时统一校验、保存并显示全部配置。Token 以明文显示。",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			modified := false
-			for _, name := range []string{"listen-host", "port", "allow-lan", "tls-cert", "tls-key", "no-tls", "token", "rotate-token"} {
+			for _, name := range []string{"listen-host", "port", "allow-lan", "allow-url-token", "tls-cert", "tls-key", "no-tls", "token", "rotate-token"} {
 				if cmd.Flags().Changed(name) {
 					modified = true
 					break
@@ -70,6 +70,9 @@ func newMCPCommand(deps Dependencies) *cobra.Command {
 				}
 				if cmd.Flags().Changed("allow-lan") {
 					current.AllowLAN = values.AllowLAN
+				}
+				if cmd.Flags().Changed("allow-url-token") {
+					current.AllowURLToken = values.AllowURLToken
 				}
 				if cmd.Flags().Changed("tls-cert") {
 					current.TLSCert = values.TLSCert
@@ -107,6 +110,7 @@ func newMCPCommand(deps Dependencies) *cobra.Command {
 	configuration.Flags().StringVar(&values.ListenHost, "listen-host", "127.0.0.1", "监听 IP 或 localhost")
 	configuration.Flags().IntVar(&values.Port, "port", 39287, "监听端口（1–65535）")
 	configuration.Flags().BoolVar(&values.AllowLAN, "allow-lan", false, "允许局域网访问（关闭使用 --allow-lan=false）")
+	configuration.Flags().BoolVar(&values.AllowURLToken, "allow-url-token", false, "允许通过 URL 传递 Token（默认关闭，仅限回环地址且 --allow-lan=false）")
 	configuration.Flags().StringVar(&values.TLSCert, "tls-cert", "", "TLS 证书路径")
 	configuration.Flags().StringVar(&values.TLSKey, "tls-key", "", "TLS 私钥路径")
 	configuration.Flags().BoolVar(&noTLS, "no-tls", false, "同时清除 TLS 证书和私钥配置")
@@ -158,7 +162,8 @@ func printMCPConfig(ctx context.Context, deps Dependencies, output io.Writer) er
 	}
 	rows := [][]string{
 		{"listen-host", cfg.ListenHost}, {"port", strconv.Itoa(cfg.Port)}, {"allow-lan", strconv.FormatBool(cfg.AllowLAN)},
-		{"tls-cert", optional(cfg.TLSCert)}, {"tls-key", optional(cfg.TLSKey)}, {"token", optional(cfg.Token)}, {"url", cfg.URL()},
+		{"allow-url-token", strconv.FormatBool(cfg.AllowURLToken)},
+		{"tls-cert", optional(cfg.TLSCert)}, {"tls-key", optional(cfg.TLSKey)}, {"token", optional(cfg.Token)}, {"url", cfg.ConnectionURL()},
 	}
 	if err := writeTable(output, []string{"配置项", "值"}, rows); err != nil {
 		return err

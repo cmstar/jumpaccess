@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Copy, FolderOpen, Info, Play, Plug, RefreshCw, RotateCw, Square } from 'lucide-react'
 import type { MCPBackend, MCPConfig, MCPStatus } from '../lib/mcpTypes'
+import { currentURLToken, listenScope, validateMCPAddress } from '../lib/mcpAddress'
 import { useCopyText } from './useCopyText'
 import { MCPConfirm } from './MCPConfirm'
 import { PageHeading } from './PageHeading'
@@ -8,7 +9,7 @@ import './MCPSettings.css'
 
 type Draft = Omit<MCPConfig, 'port'> & { port: string }
 function toDraft(value: MCPConfig): Draft { return { ...value, port: String(value.port), tlsCert: value.tlsCert || '', tlsKey: value.tlsKey || '', token: value.token || '' } }
-function equal(a: Draft, b: Draft) { return a.listenHost === b.listenHost && a.port === b.port && a.allowLAN === b.allowLAN && a.tlsCert === b.tlsCert && a.tlsKey === b.tlsKey && a.token === b.token }
+function equal(a: Draft, b: Draft) { return a.listenHost === b.listenHost && a.port === b.port && a.allowLAN === b.allowLAN && a.allowURLToken === b.allowURLToken && a.tlsCert === b.tlsCert && a.tlsKey === b.tlsKey && a.token === b.token }
 function activeTasks(status?: MCPStatus | null) { return (status?.counts?.executions || 0) + (status?.counts?.downloads || 0) + (status?.counts?.uploads || 0) }
 function pendingWork(status?: MCPStatus | null) { return activeTasks(status) + (status?.counts?.upload_sources || 0) }
 function serviceImpact(status?: MCPStatus | null) {
@@ -22,12 +23,7 @@ function errorMessage(value: unknown) { return value instanceof Error ? value.me
 function validate(draft: Draft): MCPConfig {
   if (!/^[0-9]+$/.test(draft.port) || Number(draft.port) < 1 || Number(draft.port) > 65535) throw new Error('端口必须为 1–65535 的整数')
   const host = draft.listenHost.trim()
-  const ipv4 = /^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/.test(host) && host.split('.').every(part => Number(part) <= 255)
-  let ipv6 = ''
-  if (host.includes(':')) { try { ipv6 = new URL(`http://[${host}]/`).hostname } catch { /* 由下面的统一地址校验返回错误。 */ } }
-  if (host !== 'localhost' && !ipv4 && !ipv6) throw new Error('监听地址必须为 IP 或 localhost')
-  const loopback = host === 'localhost' || (ipv4 && host.startsWith('127.')) || ipv6 === '[::1]' || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(ipv6)
-  if (!loopback && !draft.allowLAN) throw new Error('非回环监听需要开启允许局域网访问')
+  validateMCPAddress({ ...draft, listenHost: host })
   const tlsCert = draft.tlsCert!.trim(), tlsKey = draft.tlsKey!.trim()
   if (Boolean(tlsCert) !== Boolean(tlsKey)) throw new Error('TLS 证书和私钥必须同时配置，或同时留空')
   if (!draft.token) throw new Error('Bearer Token 不能为空')
@@ -125,6 +121,10 @@ export function MCPSettings({ backend, active, configurationVisible = true, chil
   const provider = external ? ({ gui: '另一个桌面应用（GUI）', cli: '命令行进程（CLI）' }[status?.instance?.host || ''] || '其他进程') : '当前桌面应用（GUI）'
   const providerDescription = statusError ? '暂时无法确认服务来源。' : !status ? '正在读取服务来源…' : running || external ? `服务由${provider}提供。` : `服务将在${provider}中启动。`
   const actualURL = status?.instance?.url
+  const urlToken = status && !statusError && (running || external) ? currentURLToken(status) : undefined
+  const connectionURL = actualURL && urlToken ? `${actualURL}?token=${urlToken}` : actualURL
+  const copyLabel = urlToken ? '复制当前服务地址（含 Token）' : '复制当前服务地址'
+  const localOnly = draft && !draft.allowLAN && listenScope(draft.listenHost.trim()) === 'loopback'
   const elapsed = status?.instance ? Math.max(0, Math.floor((Date.now() - new Date(status.instance.startedAt).getTime()) / 60000)) : 0
   const needsRestart = (running || external) && (dirty || status?.restartRequired)
   const controlsLocked = busy || !status || external
@@ -134,7 +134,11 @@ export function MCPSettings({ backend, active, configurationVisible = true, chil
     {!backend ? <p className="setting-help">当前预览不提供 MCP 服务。</p> : <>
       <div className="mcp-service-controls">
         <div className="mcp-service-summary"><strong className={`mcp-state ${running || external ? 'running' : ''}`}><span />{stateLabel}{running && <small>{elapsed ? `已运行 ${elapsed} 分钟` : '刚刚启动'}</small>}</strong>
-          {actualURL && <div className="mcp-address"><code aria-label="MCP 实际地址">{actualURL}</code><button type="button" className="icon-button" aria-label="复制当前服务地址" title="复制当前服务地址" onClick={() => void copyText(actualURL)}><Copy /></button></div>}
+          {connectionURL && <div className="mcp-address">
+            <code aria-label="MCP 实际地址">{connectionURL}</code>
+            <button type="button" className="icon-button" aria-label={copyLabel} title={copyLabel} onClick={() => void copyText(connectionURL)}><Copy /></button>
+            {!urlToken && (status?.config.allowURLToken || status?.instance?.config.allowURLToken) && <span>仅复制不含 Token 的地址</span>}
+          </div>}
         </div>
         <div className="mcp-actions">
           <button type="button" className="button primary small" disabled={controlsLocked || running || dirty || !status?.tokenConfigured || Boolean(statusError)} onClick={() => void run(() => backend.start(), acceptStatus, 'service', true)}><Play />启动</button>
@@ -173,6 +177,13 @@ export function MCPSettings({ backend, active, configurationVisible = true, chil
           <p className="setting-help mcp-tls-help">证书与私钥同时留空，使用 HTTP + Token。</p>
           <div className="mcp-divider" />
           <div className="mcp-field"><label htmlFor="mcp-token">Bearer Token</label><div className="mcp-token-control"><div className="settings-input-action"><input id="mcp-token" aria-label="MCP Bearer Token" type="text" autoComplete="off" spellCheck={false} value={draft.token} onChange={event => edit({ token: event.target.value })} /><button type="button" className="icon-button" disabled={!draft.token} aria-label="复制输入框中的 Token" title="复制输入框中的 Token" onClick={() => void copyText(draft.token || '')}><Copy /></button></div><button type="button" className="button secondary small" onClick={() => void run(() => backend.generateToken(), value => edit({ token: value }), 'config')}><RefreshCw />生成</button></div></div>
+          <div className="mcp-field">
+            <label htmlFor="mcp-url-token">允许通过 URL 传递 Token</label>
+            <div className="mcp-inline">
+              <button id="mcp-url-token" type="button" role="switch" aria-checked={draft.allowURLToken} aria-describedby="mcp-url-token-help" className={draft.allowURLToken ? 'switch on' : 'switch'} disabled={!draft.allowURLToken && !localOnly} onClick={() => edit({ allowURLToken: !draft.allowURLToken })}><span /></button>
+              <small id="mcp-url-token-help" className="setting-help">{localOnly ? '仅限本机。生效后，服务地址会显示完整 Token，可直接复制到 Agent 配置中。请勿分享该地址。' : '此选项仅适用于本机回环地址，且需关闭局域网访问。'}</small>
+            </div>
+          </div>
         </fieldset>
       </form>}
       </div>

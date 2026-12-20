@@ -125,6 +125,7 @@ func NewHandler(options Options) http.Handler {
 
 func protect(next http.Handler, options Options) http.Handler {
 	expected := sha256.Sum256([]byte(options.Token))
+	allowURLToken := options.Config.URLTokenEnabled()
 	slots := make(chan struct{}, 64)
 	files := downloadHandler(options.Cache, downloadHTTPTimeouts{Idle: 60 * time.Second, Total: 15 * time.Minute})
 	uploads := uploadHandler(options.UploadCache, downloadHTTPTimeouts{Idle: 60 * time.Second, Total: 15 * time.Minute})
@@ -149,13 +150,16 @@ func protect(next http.Handler, options Options) http.Handler {
 			uploads.ServeHTTP(w, r)
 			return
 		}
-		auth := strings.Fields(r.Header.Get("Authorization"))
-		if len(r.Header.Values("Authorization")) != 1 || len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
+		if r.URL.RawQuery != "" {
+			r = r.Clone(r.Context())
+		}
+		token := takeMCPToken(r, allowURLToken)
+		if token == "" {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "MCP 需要访问 Token", http.StatusUnauthorized)
 			return
 		}
-		actual := sha256.Sum256([]byte(auth[1]))
+		actual := sha256.Sum256([]byte(token))
 		if subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 || options.Token == "" {
 			http.Error(w, "MCP 访问 Token 无效", http.StatusUnauthorized)
 			return
@@ -176,6 +180,32 @@ func protect(next http.Handler, options Options) http.Handler {
 		ctx = context.WithValue(ctx, downloadBaseKey{}, scheme+"://"+r.Host)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// takeMCPToken 只接受一种凭据。查询参数必须完整解析，避免忽略损坏或重复的 Token。
+func takeMCPToken(r *http.Request, allowURLToken bool) string {
+	headers := r.Header.Values("Authorization")
+	if r.URL.RawQuery != "" {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			return ""
+		}
+		if tokens, present := query["token"]; present {
+			if !allowURLToken || len(tokens) != 1 || len(headers) != 0 {
+				return ""
+			}
+			// 不把含凭据的地址交给下游 SDK。
+			query.Del("token")
+			r.URL.RawQuery = query.Encode()
+			r.RequestURI = r.URL.RequestURI()
+			return tokens[0]
+		}
+	}
+	auth := strings.Fields(r.Header.Get("Authorization"))
+	if len(headers) != 1 || len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") {
+		return ""
+	}
+	return auth[1]
 }
 
 func validHost(r *http.Request, cfg config.MCP) bool {

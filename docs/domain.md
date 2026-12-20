@@ -49,7 +49,7 @@ GUI 的 Profile 卡片在右上角提供“启用”按钮，当前 Profile 显�
 
 1. 用户选择 Profile 并执行认证命令。
 2. JumpAccess 打开浏览器，完成 OAuth Authorization Code + PKCE 授权。
-3. OAuth Token 写入当前用户私有的 Profile 独立凭据文件，不写入 TOML。MCP 的预共享访问 Token 是独立用途，按其设计与其他 MCP 设置统一保存于 `config.toml`。
+3. OAuth Token 写入当前用户私有的 Profile 独立凭据文件，不写入 TOML。MCP 的预共享访问 Token 是独立用途，与其他 MCP 设置统一保存于 `config.toml`。默认通过 Bearer 请求头传递。可选的[本机 URL 鉴权](specs/agent-mcp.md#本机-url-鉴权)复用同一 Token，拥有相同权限。关闭该选项后，原 Token 仍可通过请求头使用。
 4. 程序发起 API 请求时，根据 Token 有效期决定是否刷新。
 5. 桌面 GUI 从启动到退出持续按配置周期检查所有已保存 Refresh Token 的 Profile，并自动发现运行期间新增、重新登录、退出登录或删除的 Profile；`jumpctl ssh` 和 `jumpctl proxy` 在各自进程运行期间检查所使用的 Profile。
 6. 监督器只在 Access Token 临近过期时请求刷新；刷新结果或失败不得改变现有 SSH Session 的连接状态。

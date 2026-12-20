@@ -104,6 +104,38 @@ func TestMCPConfigUpdatesEchoFullConfigurationAndRotateAtomically(t *testing.T) 
 	}
 }
 
+func TestMCPConfigURLTokenIsOptInAndLocalOnly(t *testing.T) {
+	deps := Dependencies{Store: config.Store{Path: filepath.Join(t.TempDir(), "config.toml")}}
+	token := strings.Repeat("A", 43)
+	const endpoint = "http://127.0.0.1:39287/mcp"
+	check := func(enabled bool, flags ...string) {
+		t.Helper()
+		out, err := executeMCPConfig(t, deps, append([]string{"config"}, flags...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := executeMCPConfig(t, deps, "config")
+		if err != nil || out != view {
+			t.Fatal("保存回显与重新读取的配置不一致", err)
+		}
+		wantURL, wantFlag := endpoint, "allow-url-token false"
+		if enabled {
+			wantURL, wantFlag = endpoint+"?token="+token, "allow-url-token true"
+		}
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), wantFlag) || !strings.Contains(out, wantURL+"\n") {
+			t.Fatalf("配置未正确显示 %s 和对应的连接地址", wantFlag)
+		}
+	}
+	check(false, "--token", token)
+	check(true, "--allow-url-token")
+	out, err := executeMCPConfig(t, deps, "config", "--allow-lan", "--rotate-token")
+	if err == nil || out != "" {
+		t.Fatal("开启 URL Token 后仍允许打开局域网访问，或回显了未保存的配置")
+	}
+	check(true)
+	check(false, "--allow-url-token=false")
+}
+
 func TestMCPConfigRequiresTokenAndRejectsRemovedTokenCommands(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	deps := Dependencies{Store: config.Store{Path: path}}
@@ -205,6 +237,7 @@ func TestMCPStatusAndConfigObserveGUIHostWithoutReconfiguringIt(t *testing.T) {
 	}
 	cfg := config.DefaultMCP()
 	cfg.Port = listener.Addr().(*net.TCPAddr).Port
+	cfg.AllowURLToken = true
 	listener.Close()
 	cfg.Token, _ = settings.GenerateToken(context.Background())
 	if err := settings.SaveConfig(context.Background(), cfg); err != nil {
@@ -224,7 +257,7 @@ func TestMCPStatusAndConfigObserveGUIHostWithoutReconfiguringIt(t *testing.T) {
 	deps := Dependencies{MCPSettings: settings, MCP: agentmcp.NewRuntime(settings, "cli", nil)}
 	status, err := executeMCPConfig(t, deps, "status")
 	if err != nil || !strings.Contains(status, "gui") || !strings.Contains(status, cfg.URL()) || strings.Contains(status, cfg.Token) {
-		t.Fatalf("实例状态不完整或输出Token: %v %s", err, status)
+		t.Fatal("实例状态不完整或输出 Token", err)
 	}
 	out, err := executeMCPConfig(t, deps, "config", "--rotate-token")
 	if err != nil || !strings.Contains(out, "重启") {

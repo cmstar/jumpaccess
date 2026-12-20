@@ -2,7 +2,7 @@
 
 状态：共享核心及 CLI／GUI 宿主已接入。GUI 提供独立 MCP 工作区、连接管理、文本日志、配置、Token、启停及可选后台自动启动；CLI 提供前台服务、状态查询、配置修改与持续日志。两端通过同一核心提供资源查询、SSH 连接复用、命令任务、输出、超时与取消，以及异步文件下载、本机及 HTTP 中转上传、自动协议适配和压缩还原。支持按名称直接定位目标，并在省略 Profile 时读取当前配置；实际环境与待验收边界见[当前验证状态](#当前验证状态)。
 
-更新日期：2026-11-19。文件下载的直接保存、链接交付，以及本机上传和 HTTP 上传中转，独立维护于[文件传输设计](agent-mcp-file-transfer.md)。
+更新日期为 2026-12-21。文件下载的直接保存、链接交付，以及本机上传和 HTTP 上传中转，独立维护于[文件传输设计](agent-mcp-file-transfer.md)。
 
 ## 目标与范围
 
@@ -18,7 +18,7 @@ CLI 与 GUI 均提供相同的 **Streamable HTTP MCP** 服务，使用同一套�
 
 ```mermaid
 flowchart TB
-    Agents[多个 Agent / 多轮对话] -->|HTTP MCP + Bearer Token| Endpoint[统一 MCP 接口]
+    Agents[多个 Agent / 多轮对话] -->|HTTP MCP + 预共享 Token| Endpoint[统一 MCP 接口]
     CLI[CLI 命令] -->|启动与管理，二选一宿主| Core
     GUI[GUI 控制面板] -->|启动与管理，二选一宿主| Core
     subgraph Core[共享 MCP 核心：运行在一个宿主进程中]
@@ -50,11 +50,12 @@ CLI 与 GUI 更换宿主后，Agent 可以继续使用相同的地址、Token �
 | 查看运行情况 | `jumpctl mcp status` | 状态面板显示宿主、实际地址、连接数、执行数和错误 |
 | 查看或修改配置 | `jumpctl mcp config [选项...]`；无修改选项时查看，带修改选项时保存并完整回显，包含明文 Token | 在配置框内编辑，统一保存或重置 |
 | 设置或生成 Token | `jumpctl mcp config --token <value>` 或 `--rotate-token` | 单个明文输入框，支持输入、复制和生成；与其他配置一起保存 |
+| 复制含 Token 的本机连接地址 | 用 `--allow-url-token=true` 开启，复制 `jumpctl mcp config` 的 `url` 行 | 开启“允许通过 URL 传递 Token”，保存并启动或重启后点击地址旁的复制按钮 |
 | 停止或重启服务 | 结束服务命令，按需重新启动 | 配置框外的“停止”“重启”；有任务时显示影响和停止进度 |
 
 默认地址为 `http://127.0.0.1:39287/mcp`，GUI 默认不自动启动 MCP。局域网访问默认关闭，启用时必须显式选择监听范围。当前采用预共享 Token，不提供 OAuth 授权服务器；本机和局域网均允许使用 HTTP + Token，TLS 为可选配置：证书、私钥同时留空使用 HTTP，同时填写使用 HTTPS，只填写其中一项应报错。HTTP 不加密 Token 和传输内容；服务不自动开放防火墙。
 
-访问 Token 必填，不提供无 Token 启动或匿名访问模式。单一 Bearer Token 的持有者拥有相同 MCP 权限，共享连接、执行及结果，也能关闭或取消其他调用方的任务；首期不提供 Agent 之间的权限隔离。MCP Token 与网络设置统一保存在 `config.toml`，独立于 JumpServer 登录凭据。MCP Token 按普通明文配置处理，不单独加密或掩码；CLI 配置查看和保存后的配置回显直接显示完整值，并通过普通 `--token` 选项接收手动设置值。GUI 配置页使用一个始终明文显示的 Token 输入框，不提供显示／隐藏开关或单独保存按钮；“生成”只替换草稿。服务状态、实例描述与业务日志不附带配置 Token；OAuth 与 Connection Token 仍遵守各自的凭据规则。
+访问 Token 必填，不提供无 Token 启动或匿名访问模式。单一 Bearer Token 的持有者拥有相同 MCP 权限，共享连接、执行及结果，也能关闭或取消其他调用方的任务；首期不提供 Agent 之间的权限隔离。MCP Token 与网络设置统一保存在 `config.toml`，独立于 JumpServer 登录凭据。MCP Token 按普通明文配置处理，不单独加密或掩码；CLI 配置查看和保存后的配置回显直接显示完整值，并通过普通 `--token` 选项接收手动设置值。GUI 配置页使用一个始终明文显示的 Token 输入框，不提供显示／隐藏开关或单独保存按钮；“生成”只替换草稿。CLI 的 `mcp status`、实例描述与业务日志不附带配置 Token。OAuth 与 Connection Token 仍遵守各自的凭据规则。
 
 GUI 顶部 MCP 快捷入口采用与 Profile 相同尺寸的单图标与红绿状态灯，打开独立单例 Tab，页面按“日志”“连接”“配置”排列，已配置时默认显示日志；设置页不再承载 MCP。页头复用资产、Profile、设置的标题组件，包含绿色引导文字、主标题和完整功能说明；MCP 使用与 Tab 相同的插头图标，右侧以完整文字说明提供服务的进程。关闭或切换 Tab 不停止服务，重新打开保留本宿主的日志显示状态。首次读取到未配置 Token 且未运行的状态时，默认进入配置页并提示先保存必要设置；后续轮询不覆盖用户选择的页面。服务控制、实际地址和统计位于公共区域，启动、停止、重启按钮分别采用绿色、红色、琥珀色，禁用时淡化显示。需要保存的监听地址、端口、局域网开关、TLS 与 Token 放在配置页的同一框中，使用左侧标签、右侧输入控件；TLS 路径支持手写与系统文件选择，按钮位于输入框内。Token 标题为“Bearer Token”，复制按钮位于输入框内，“生成”位于框旁。端口必须为 1–65535 的整数，监听地址和访问范围、Token 格式、TLS 配对及证书可用性均须校验，无效配置不得保存。配置表单右上角依次显示未保存提示、重置和保存；仅有修改时显示琥珀色“未保存”标签，保存或重置后隐藏，不显示“已保存”标签。配置校验与保存错误显示在框内标题旁，服务操作错误显示在公共控制区域。
 
@@ -70,13 +71,23 @@ GUI 顶部 MCP 快捷入口采用与 Profile 相同尺寸的单图标与红绿�
 
 “重置”恢复上次保存的配置，不恢复默认值、不保存、不重启。界面根据已保存值与运行快照判断是否仍需重启：若两者原本相同，撤销未保存修改后提示消失；若此前已保存过不同配置，重置后仍提示重启。只有运行中的服务有待生效修改时显示重启提示栏，其余情况不显示、不留占位；未保存状态仅在配置框右上角标识。服务实际地址在重启前保持不变。Token 切换生效后，Agent 需要更新凭据。登录失效或需要人工认证时返回明确错误，不在 Agent 调用中弹出交互登录流程。
 
+### 本机 URL 鉴权
+
+默认仅接受 `Authorization: Bearer <Token>`。共享配置 `config.toml` 中的 `[mcp].allow_url_token` 默认为 `false`，旧配置缺少该字段时也保持关闭。启用时必须同时满足 `allow_lan = false` 和监听 `localhost` 或回环 IP。即使使用 TLS，也拒绝与局域网访问、非回环地址或通配地址组合保存。启动时在绑定前再次检查解析后的 IP，若 `localhost` 解析到非回环地址则拒绝监听。
+
+开启后，Agent 还可以在每次请求 `/mcp` 时通过 `?token=<Token>` 发送同一个预共享 Token。这是 JumpAccess 的本机扩展，未引入 OAuth 授权流程。两种方式共用权限、Host 和 Origin 检查。请求只能使用一种凭据来源，重复的 `token` 参数、同时携带 `Authorization` 和 `token` 的请求均被拒绝。HTTP 入口在把请求交给 MCP SDK 之前移除查询参数中的 `token`。上传和下载的 HTTP 链接仍使用独立签名，不附加 MCP Token。
+
+URL 鉴权生效且运行实例与已保存配置匹配时，GUI 公共区域完整显示含明文 Token 的连接地址，复制内容与显示一致。未保存的草稿不影响该地址。配置待重启或实例不匹配时，只显示和复制普通地址。`mcp-instance.json`、`mcp status`、日志和错误中的地址均不含 Token。CLI 的 `mcp config` 始终按已保存配置展示连接地址。
+
+客户端可能显示或记录完整地址。关闭 URL 鉴权不会撤销 Token，泄露后须替换 Token 并重启服务。操作步骤见[只用一个地址接入本机服务](../manual/agent-mcp.md#只用一个地址接入本机服务)。
+
 ### CLI 命令与配置
 
 CLI 提供 `jumpctl mcp serve`、`jumpctl mcp status` 和 `jumpctl mcp config`。配置的查看与修改由同一个 `config` 命令按修改选项分流，不提供 `set`、`get` 子命令或兼容别名；Token 的查看、设置、首次生成与重置全部并入配置入口，不提供独立 `token` 命令组。
 
 `serve` 使用已保存配置前台运行，占用当前 Shell 的前台执行位置并持续显示 MCP 操作日志，服务停止前不返回命令提示符。运行期间不提供命令菜单或从 stdin 接收管理指令；查看状态、修改配置等操作须另开终端。Ctrl+C 停止接收新任务，按服务停止规则在有限时间内处理在途任务、释放监听和连接后退出；已输出的终端日志与滚动历史原样保留，不清屏。停止后重新执行该命令即为重启，不提供后台启动或跨进程停止、重启命令。`status` 查看服务是否运行、宿主、实际 URL、启动时间及配置是否待重启；另一宿主的实时连接和任务统计不可读取时不将其显示为零，也不接管服务。持续输出规则见下文 [CLI 前台日志与输出](#cli-前台日志与输出)。
 
-`config` 不带修改选项时只读显示已保存的完整 MCP 配置，包括监听地址、端口、局域网访问开关、TLS 证书和私钥路径、完整 Token 以及配置对应的服务 URL。显示字段名使用与设置选项一致的连字符形式：`listen-host`、`allow-lan`、`tls-cert`、`tls-key`；`port`、`token`、`url` 保持单词形式。尚未保存 MCP 配置时显示默认值与未配置的 Token，读取不写文件；`--help` 等展示选项也不触发写入。这里显示保存值；运行实例仍使用旧配置时，额外提示需要重启，实际运行地址通过 `status` 查看。
+`config` 不带修改选项时只读显示已保存的完整 MCP 配置。字段名与设置选项一致，包括 `listen-host`、`port`、`allow-lan`、`allow-url-token`、`tls-cert`、`tls-key`、`token`，另有 `url` 行显示连接地址。开启 URL 鉴权后，`url` 附带完整 Token。尚未保存 MCP 配置时显示默认值与未配置的 Token，读取不写文件。`--help` 等展示选项也不触发写入。运行实例仍使用旧配置时，额外提示需要重启，实际运行地址通过 `status` 查看。
 
 `config` 带下列任一修改选项时进入保存流程，一条命令可以修改一项或多项；仅更新显式指定的字段，其他字段保留。按选项是否显式传入判断是否修改，`--allow-lan=false` 同样触发保存。保存时在读取最新配置并合并修改后，校验完整配置，一次原子保存；没有跨命令草稿或额外的 `save` 操作。读取、合并、校验与保存必须处于同一配置锁内，避免 CLI 用锁外旧快照覆盖其他进程刚保存的无关字段。
 
@@ -85,6 +96,7 @@ CLI 提供 `jumpctl mcp serve`、`jumpctl mcp status` 和 `jumpctl mcp config`�
 | `--listen-host <IP或localhost>` | 设置监听地址，默认 `127.0.0.1` |
 | `--port <1–65535>` | 设置端口，默认 `39287` |
 | `--allow-lan=true\|false` | 设置是否允许局域网访问，默认 `false` |
+| `--allow-url-token[=true\|false]` | 允许通过 URL 传递 Token，仅限本机，默认 `false`。显式传入 `false` 同样触发保存 |
 | `--tls-cert <path>` | 设置 TLS 证书路径 |
 | `--tls-key <path>` | 设置 TLS 私钥路径 |
 | `--no-tls` | 同时清空 TLS 证书和私钥路径，与两个 TLS 路径选项互斥 |
@@ -104,8 +116,11 @@ jumpctl mcp config
 # 首次生成或重置 Token，保存后回显全部配置
 jumpctl mcp config --rotate-token
 
-# 首次配置也可以同时修改网络设置和生成 Token
-jumpctl mcp config --listen-host 0.0.0.0 --allow-lan=true --rotate-token
+# 已有 Token 时切回仅本机监听，同时开启 URL 鉴权
+jumpctl mcp config --listen-host 127.0.0.1 --allow-lan=false --allow-url-token=true
+
+# 切换到局域网时一并关闭 URL 鉴权并替换 Token
+jumpctl mcp config --listen-host 0.0.0.0 --allow-lan=true --allow-url-token=false --rotate-token
 
 # 修改单项或手动设置已有 Token
 jumpctl mcp config --port 39288
@@ -303,6 +318,7 @@ stdout 与 stderr 分别返回，保留真实退出码，包括非零退出；�
 ## 验收关注点
 
 - CLI 与 GUI 分别启动时，Agent 使用同一地址、鉴权方式和工具，得到一致结果；重复启动不会产生第二个实例。
+- URL 鉴权默认关闭，仅限本机。核对两端开启、关闭、冲突校验、重启生效、Token 替换、请求头兼容与多重凭据拒绝。核对 GUI 明文地址与复制内容一致，实例文件、`mcp status`、日志、错误和文件传输链接不带访问 Token。
 - 名称直连按当前 Profile、组织与别名规则定位唯一目标；多资产或多账号时提供有界候选和下一步查询范围，不猜测目标，不自动跨 Profile 搜索。完整 ID 和原有 Alias 请求仍可使用。
 - 省略默认值的同键重试与自动重连固定首次解析结果，不跟随此后的配置或别名变化。直接执行可等待已有连接，无需固定增加资源列表或连接查询；首次获取实例与请求代号的步骤保留。
 - CLI 配置查看与保存成功后的完整回显格式一致，包含明文 Token；配置命令不隐式启动或重启服务。
@@ -326,6 +342,7 @@ stdout 与 stderr 分别返回，保留真实退出码，包括非零退出；�
 
 | 日期与范围 | 已验证行为 | 尚未覆盖的边界 |
 | --- | --- | --- |
+| 2026-12-21，Windows 本机 URL 鉴权 | Codex CLI 0.146.0 使用隔离配置，只填写 `jumpctl mcp config` 输出的 URL，成功发现工具并调用 `get_server_info`。Go SDK 通过回环 HTTP 分别验证 CLI 和 GUI 宿主，前端测试核对地址显示、复制和重启生效 | 未使用真实 JumpServer，未验证其他 Agent、其他操作系统或 TLS 下的客户端接入 |
 | 2026-11-19，Windows CLI／GUI 宿主，回环 HTTP | 验证 `set_alias` 离线写入指定或当前 Profile、同名替换并清除旧绑定、错误返回，以及保存后按别名查询和连接 | 资产查询与 SSH 使用测试服务，此项未使用真实 JumpServer |
 | 2026-11-05，Windows CLI／GUI，真实 JumpServer | 两端分别完成 HTTP 准备、接收、提交、SFTP 传输、还原与发布，核对取消、接收并发、空闲超时与停止；GUI 另验证缓存容量和到期清理，CLI 另验证独立进程退出 | 本机回环地址接入；未代替跨设备局域网、TLS、macOS 原生及最低 Python 版本验收。详细范围见[上传验收](agent-mcp-file-transfer.md#上传验收) |
 | 2026-11-05，Windows CLI，名称直连 | 省略 Profile、组织、资产和账号 ID，仅按名称连接真实目标；业务工具依次为 `get_server_info`、`open_connection`、`execute_command`、`close_connection`。连接尚在建立时直接执行并成功返回，无资源枚举、连接或执行轮询 | 另有协议初始化和工具发现，不计为业务工具调用；未做耗时对照实验，也未重复 GUI 的真实名称直连验收 |

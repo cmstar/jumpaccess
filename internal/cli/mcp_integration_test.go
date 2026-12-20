@@ -56,7 +56,7 @@ func TestCLIMCPHostProvidesSharedToolsAndPreservesRunningToken(t *testing.T) {
 	runtime := core.NewMCP("cli")
 	deps := cli.Dependencies{Store: core.Store, MCPSettings: core.MCPSettings, MCP: runtime, Stdout: &output, Stderr: &output}
 	configure := cli.NewRoot(deps)
-	configure.SetArgs([]string{"mcp", "config", "--rotate-token", "--port", fmt.Sprint(port)})
+	configure.SetArgs([]string{"mcp", "config", "--rotate-token", "--port", fmt.Sprint(port), "--allow-url-token=true"})
 	if err := configure.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +91,22 @@ func TestCLIMCPHostProvidesSharedToolsAndPreservesRunningToken(t *testing.T) {
 	}
 	clientContext, finish := context.WithTimeout(context.Background(), 5*time.Second)
 	defer finish()
+	t.Run("仅用配置回显的地址连接并调用工具", func(t *testing.T) {
+		endpoint := cfg.URL() + "?token=" + cfg.Token
+		if !strings.Contains(output.text(), endpoint) {
+			t.Fatal("配置未回显带 Token 的连接地址")
+		}
+		client := mcp.NewClient(&mcp.Implementation{Name: "cli-url-test", Version: "1"}, nil)
+		urlSession, err := client.Connect(clientContext, &mcp.StreamableClientTransport{Endpoint: endpoint, MaxRetries: -1}, nil)
+		if err != nil {
+			t.Fatal("仅用连接地址初始化 MCP 失败")
+		}
+		defer urlSession.Close()
+		result, err := urlSession.CallTool(clientContext, &mcp.CallToolParams{Name: "get_server_info"})
+		if err != nil || result.IsError {
+			t.Fatal("仅用连接地址调用工具失败")
+		}
+	})
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "cli-host-test", Version: "1"}, nil).Connect(clientContext, &mcp.StreamableClientTransport{
 		Endpoint: cfg.URL(), HTTPClient: &http.Client{Transport: mcpIntegrationBearer{cfg.Token}}, MaxRetries: -1,
 	}, nil)

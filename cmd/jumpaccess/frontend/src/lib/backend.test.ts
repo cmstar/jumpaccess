@@ -5,7 +5,7 @@ import { wailsBackend } from './backend'
 afterEach(() => vi.unstubAllGlobals())
 
 test('MCP 适配统一转交配置，生成 Token 不附带保存操作', async () => {
-  const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, token: 'synthetic' }
+  const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, allowURLToken: true, token: 'synthetic' }
   const status = { state: 'stopped', config, tokenConfigured: true, instance: null, restartRequired: false, error: '' }
   const methods = {
     GetMCPStatus: vi.fn().mockResolvedValue(status), SaveMCPConfig: vi.fn().mockResolvedValue(status),

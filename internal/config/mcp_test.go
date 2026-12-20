@@ -74,3 +74,36 @@ func TestMCPLANAllowsHTTPWithOptionalTLS(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPURLTokenRequiresLocalOnly(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1", "localhost", "0.0.0.0", "::", "192.0.2.10"} {
+		t.Run(host, func(t *testing.T) {
+			raw := "version = 1\n[mcp]\nallow_url_token = true\nallow_lan = true\nlisten_host = '" + host + "'"
+			if _, err := Decode([]byte(raw)); err == nil {
+				t.Fatal("开启局域网访问时不应允许 URL Token")
+			}
+		})
+	}
+}
+
+func TestMCPConnectionURL(t *testing.T) {
+	cfg := DefaultMCP()
+	cfg.Token = strings.Repeat("A", 43)
+	if cfg.AllowURLToken || cfg.ConnectionURL() != cfg.URL() {
+		t.Fatal("默认配置不应在连接地址中包含 Token")
+	}
+	for host, want := range map[string]string{
+		"127.0.0.2": "https://127.0.0.2:39287/mcp",
+		"localhost": "https://localhost:39287/mcp",
+		"::1":       "https://[::1]:39287/mcp",
+	} {
+		cfg.ListenHost, cfg.AllowURLToken = host, true
+		cfg.TLSCert, cfg.TLSKey = "cert.pem", "key.pem"
+		if err := cfg.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.URL() != want || cfg.WithoutToken().ConnectionURL() != want || cfg.ConnectionURL() != want+"?token="+cfg.Token {
+			t.Errorf("%s 的普通地址与含 Token 连接地址未正确区分", host)
+		}
+	}
+}

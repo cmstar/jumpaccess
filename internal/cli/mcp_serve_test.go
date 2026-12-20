@@ -233,6 +233,10 @@ func TestMCPServeListenFailureReportedOnce(t *testing.T) {
 
 func TestMCPServeExistingInstanceReportsOwnerWithoutStoppingIt(t *testing.T) {
 	owner, settings, cfg := serveTestFixture(t)
+	cfg.AllowURLToken = true
+	if err := settings.SaveConfig(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := owner.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +248,8 @@ func TestMCPServeExistingInstanceReportsOwnerWithoutStoppingIt(t *testing.T) {
 	if err := command.Execute(); err == nil || !ErrorReported(err) {
 		t.Fatalf("重复启动应报告已有实例: %v", err)
 	}
-	if !strings.Contains(output.String(), cfg.URL()) || !strings.Contains(output.String(), "cli") {
-		t.Fatalf("未显示已有实例的地址和宿主: %s", output.String())
+	if !strings.Contains(output.String(), cfg.URL()) || !strings.Contains(output.String(), "cli") || strings.Contains(output.String(), cfg.Token) {
+		t.Fatal("未显示已有实例的地址和宿主，或泄露了 Token")
 	}
 	status, err := owner.Status(context.Background())
 	if err != nil || status.State != "running" {

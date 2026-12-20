@@ -4,6 +4,19 @@ GUI 和 CLI 都可以启动同一套 Streamable HTTP MCP 服务，让 Agent 查�
 
 升级后先用新版本重新启动 MCP，再让 Agent 客户端重新连接并刷新工具定义。若连接或文件任务的目标参数仍要求必填 `profile`、不接受 `target.name`，或缺少 HTTP 上传工具，应核对是否缓存了旧定义；资源列表工具仍需显式查询范围。仅更新程序文件不会刷新已连接客户端的工具列表。
 
+## 只用一个地址接入本机服务
+
+默认情况下，Agent 用普通服务地址连接，每次请求通过 `Authorization: Bearer <Token>` 发送凭据。如果 Agent 和 JumpAccess 在同一台电脑上，可以开启 **允许通过 URL 传递 Token**，直接把完整地址粘贴到 Agent 的 MCP 服务地址栏，无需设置环境变量。
+
+此选项默认关闭。先关闭“允许局域网访问”，将监听地址设为 `localhost` 或回环 IP（如 `127.0.0.1`、`::1`）。使用默认监听设置时无需改动。
+
+- **GUI** 在 MCP 的“配置”页输入或生成 Bearer Token，开启“允许通过 URL 传递 Token”，保存并启动或重启服务。生效后，服务地址会完整显示明文 Token，点击旁边的复制按钮即可复制相同地址。配置待重启或与运行实例不匹配时，只显示和复制不含 Token 的地址。
+- **CLI** 已有 Token 时执行 `jumpctl mcp config --allow-url-token=true`。首次配置可执行 `jumpctl mcp config --allow-url-token=true --rotate-token`，同时生成 Token。复制输出中 `url` 行的完整地址，然后启动或重启 `jumpctl mcp serve`。`jumpctl mcp status` 和启动日志中的地址始终不含 Token。
+
+完整地址形如 `http://127.0.0.1:39287/mcp?token=<Token>`。客户端需要保留查询参数。已有客户端仍可使用普通地址和 Bearer 请求头。同一请求只能选一种方式，重复传入 `token` 或同时附带 `Authorization` 请求头都会被拒绝。
+
+**完整地址就是访问凭据。** 客户端可能在配置、日志或服务列表中显示它，请勿分享或截图。关闭此选项（CLI 使用 `jumpctl mcp config --allow-url-token=false`）并重启后，原 Token 仍可通过请求头使用。若地址已泄露，请重新生成并保存 Token，重启服务，再更新各客户端。
+
 ## 在 GUI 中使用
 
 点击窗口顶部的 **MCP 插头图标**，打开独立 Agent MCP Tab，页面标题为 **MCP Server**。图标右下角的绿灯表示服务运行中，红灯表示未运行；悬停可查看状态。重复点击会回到同一 Tab；关闭 Tab 不停止服务。GUI 默认不自动启动 MCP，可在配置页开启自动启动；退出应用会停止服务。页头右侧说明哪个进程提供服务，区分当前桌面应用、其他桌面应用或命令行进程。
@@ -18,7 +31,7 @@ GUI 和 CLI 都可以启动同一套 Streamable HTTP MCP 服务，让 Agent 查�
 
 1. 如需访问资产，先在 Profile 中完成 JumpServer 登录。
 2. 首次使用、尚未保存 Bearer Token 时，MCP 自动进入“配置”页并显示引导。检查监听地址和端口，输入或生成 Bearer Token，然后保存；仅生成而未保存时仍不能启动。默认只允许本机访问；TLS 证书与私钥同时留空时使用 HTTP。
-3. 点击公共区域的“启动”，把显示的实际服务地址和配置中的 Token 提供给 Agent。
+3. 点击公共区域的“启动”。默认将服务地址和 Bearer Token 分别填入 Agent 配置，也可以[只用一个地址接入本机服务](#只用一个地址接入本机服务)。
 4. “重置”和“保存”位于配置表单右上角；有修改时，“重置”左侧会出现琥珀色“未保存”标签，保存或重置后隐藏。修改配置后需要保存并重启服务才生效。“重置”只恢复上次保存值，运行中的地址不会随草稿变化。
 
 ![MCP 配置：两张卡片左右留白，连接配置已保存，随应用启动开关已开启，当前服务尚未启动](../screenshots/mcp-01-config.png)
@@ -70,7 +83,7 @@ jumpctl mcp config --rotate-token
 jumpctl mcp serve
 ```
 
-如需访问资产且尚未配置 Profile，请按 [CLI 入门](cli-quick-start.md) 添加站点。`--rotate-token` 在首次使用时生成 Token，已经配置时替换旧值；命令保存成功后自动列出全部配置，包括明文 Token。把输出中的服务 URL 和 Token 配置到 Agent。`serve` 使用已经保存的配置前台运行，并持续显示 MCP 调用日志。
+如需访问资产且尚未配置 Profile，请按 [CLI 入门](cli-quick-start.md) 添加站点。`--rotate-token` 在首次使用时生成 Token，已经配置时替换旧值。保存成功后，命令列出全部配置，包括明文 Token。默认把输出中的服务 URL 和 Token 分别配置到 Agent，也可以[只用一个地址接入本机服务](#只用一个地址接入本机服务)。`serve` 使用已经保存的配置前台运行，并持续显示 MCP 调用日志。
 
 MCP 调用不会打开登录或主机密钥确认窗口。如果连接提示 JumpServer SSH gateway 尚未受信任，先通过普通 CLI 或 GUI SSH 连接核对并确认指纹，再重试 Agent 请求。
 
@@ -88,7 +101,7 @@ jumpctl mcp config --port 39288
 一次修改多项、设置已有 Token，以及配置或关闭 TLS：
 
 ```text
-jumpctl mcp config --listen-host 0.0.0.0 --allow-lan=true --rotate-token
+jumpctl mcp config --listen-host 0.0.0.0 --allow-lan=true --allow-url-token=false --rotate-token
 jumpctl mcp config --token <value>
 jumpctl mcp config --tls-cert <cert-path> --tls-key <key-path>
 jumpctl mcp config --no-tls

@@ -1,10 +1,11 @@
 import type { MCPBackend, MCPConfig, MCPConnection, MCPLogLine, MCPStatus } from './mcpTypes'
+import { mcpURL, validateMCPAddress } from './mcpAddress'
 
 // 独立浏览器预览仅操作模拟内存，不监听端口或执行命令。
 export function createMCPPreviewBackend({ configured = true }: { configured?: boolean } = {}): MCPBackend {
   // 满足界面格式校验，但显式标为演示数据，不生成或展示真实凭据。
   const sampleToken = (version: number) => `DEMO_ONLY_NOT_A_REAL_TOKEN_${version}`.padEnd(42, '_') + 'A'
-  let config: MCPConfig = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, token: configured ? sampleToken(0) : '', tlsCert: '', tlsKey: '' }
+  let config: MCPConfig = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, allowURLToken: false, token: configured ? sampleToken(0) : '', tlsCert: '', tlsKey: '' }
   let instance: MCPStatus['instance'] = null, runtimeToken = '', sequence = 0, instanceSequence = 0, tokenSequence = 0
   let connections: MCPConnection[] = []
   let lines: MCPLogLine[] = []
@@ -34,8 +35,7 @@ export function createMCPPreviewBackend({ configured = true }: { configured?: bo
       if (!config.token) throw new Error('请先保存 Bearer Token')
       const { token, ...publicConfig } = config
       runtimeToken = token
-      const host = config.listenHost.includes(':') ? `[${config.listenHost}]` : config.listenHost
-      instance = { id: `demo-mcp-${++instanceSequence}`, host: 'gui', url: `${config.tlsCert ? 'https' : 'http'}://${host}:${config.port}/mcp`, startedAt: new Date().toISOString(), config: publicConfig }
+      instance = { id: `demo-mcp-${++instanceSequence}`, host: 'gui', url: mcpURL(config), startedAt: new Date().toISOString(), config: publicConfig }
       record(`MCP 服务已启动  ${instance.url}  host=gui`, 1, '', 'service_started')
       record('list_assets  调用完成  count=3  total=5  has_more=true  duration=28ms', 2, '', 'tool_call')
       record('list_assets  查询条件  profile="office"  organization="org-dev"  search=""  limit=3  has_cursor=false', 3, '', 'tool_conditions')
@@ -67,7 +67,7 @@ export function createMCPPreviewBackend({ configured = true }: { configured?: bo
   }
   return {
     status: async () => status(),
-    saveConfig: async value => { config = clone(value); return status() },
+    saveConfig: async value => { validateMCPAddress(value); config = clone(value); return status() },
     start, stop,
     restart: async () => { await stop(); return start() },
     generateToken: async () => sampleToken(++tokenSequence),

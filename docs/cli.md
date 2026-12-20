@@ -174,20 +174,23 @@ CLI 和 GUI 使用同一套 Streamable HTTP MCP 核心、配置与工具，同�
 | `jumpctl mcp status` | 查看运行状态、宿主、实际地址、启动时间和是否需要重启，不显示 Token |
 | `jumpctl mcp config [选项...]` | 无修改选项时查看完整配置；带修改选项时合并指定字段、完整校验并一次保存，再以相同格式回显全部配置，包括明文 Token 和服务 URL |
 
-`config` 不带修改选项时只读显示，不创建或保存配置；`--help` 等展示选项也不触发写入。带下列任一修改选项时进入保存流程，可以单项修改，也可以一次修改多项，未指定字段保持原值。显式 `--allow-lan=false` 同样属于修改。没有跨命令草稿或额外的 `save` 操作，也不提供 `set`、`get` 子命令或兼容别名。支持的修改选项为：
+`config` 不带修改选项时只读显示，不创建或保存配置。`--help` 等展示选项也不触发写入。带下列任一修改选项时进入保存流程，可以单项修改，也可以一次修改多项，未指定字段保持原值。显式 `--allow-lan=false`、`--allow-url-token=false` 同样属于修改。没有跨命令草稿或额外的 `save` 操作，也不提供 `set`、`get` 子命令或兼容别名。
 
 | 选项 | 行为 |
 | --- | --- |
 | `--listen-host <IP或localhost>` | 设置监听地址，默认 `127.0.0.1` |
 | `--port <1–65535>` | 设置端口，默认 `39287` |
 | `--allow-lan=true\|false` | 设置是否允许局域网访问，默认 `false` |
+| `--allow-url-token[=true\|false]` | 允许在 `/mcp` 的 URL 中传递 Token，默认 `false`。单独传入该选项等同于 `=true`。要求 `allow-lan=false` 且监听 `localhost` 或回环 IP |
 | `--tls-cert <path>` | 设置 TLS 证书路径 |
 | `--tls-key <path>` | 设置 TLS 私钥路径 |
 | `--no-tls` | 同时清空 TLS 证书与私钥路径，与两个 TLS 路径选项互斥 |
 | `--token <value>` | 手动设置 Token，接受 32 字节随机值的无填充 Base64url 编码 |
 | `--rotate-token` | 首次生成或替换 Token，与 `--token` 互斥，可和网络设置一起保存 |
 
-首次保存没有 Token 时，必须同时指定 `--token` 或 `--rotate-token`。非回环监听必须允许局域网访问，TLS 证书与私钥必须配对且可加载。任何校验或保存失败均不提交部分修改；成功后完整回显配置，Token 不掩码。配置显示与保存后回显的字段名均使用与设置选项一致的连字符形式，例如 `allow-lan` 对应 `--allow-lan`。配置可以在服务运行时保存，但监听、TLS 和 Token 均在下次启动或重启时才生效。
+首次保存没有 Token 时，必须同时指定 `--token` 或 `--rotate-token`。非回环监听必须允许局域网访问，TLS 证书与私钥必须配对且可加载。任何校验或保存失败均不提交部分修改。成功后完整回显配置，Token 不掩码。配置显示与保存后回显的字段名均使用与设置选项一致的连字符形式，例如 `allow-url-token` 对应 `--allow-url-token`。运行期间保存的配置均在下次启动或重启时生效。
+
+默认用 `Authorization: Bearer <Token>` 请求头鉴权。开启 `--allow-url-token` 后，`mcp config` 的 `url` 行会附加 `?token=<Token>`，可[复制完整地址供本机 Agent 使用](manual/agent-mcp.md#只用一个地址接入本机服务)。请求头仍然可用，但不能与 `token` 参数同时传入，也不能重复传入该参数。`status` 和 `serve` 中的服务地址不含 Token。切换为局域网访问时须先关闭此选项，或在同一命令中指定 `--allow-url-token=false`。
 
 `serve` 的 `--log-level` 接受 `minimal`、`standard`、`detailed`，对应 GUI 的精简、标准、详细，默认 `standard`。`DEBUG`／`INFO` 写 stdout，`WARN`／`ERROR` 与宿主诊断写 stderr；单个调用失败不会结束服务，远端命令非零退出仍按正常完成记录真实退出码，命令 stdout/stderr 正文由 Agent 查询任务获取。
 

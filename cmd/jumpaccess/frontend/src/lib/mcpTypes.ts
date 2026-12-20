@@ -2,6 +2,7 @@ export interface MCPConfig {
   listenHost: string
   port: number
   allowLAN: boolean
+  allowURLToken: boolean
   tlsCert?: string
   tlsKey?: string
   token?: string

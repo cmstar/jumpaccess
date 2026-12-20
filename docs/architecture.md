@@ -6,6 +6,8 @@
 
 CLI 宿主通过 `mcp serve` 前台运行，`mcp status` 查看实例，配置和 Token 统一由 `mcp config` 管理：没有修改选项时只读显示，带修改选项时通过 `Settings.UpdateConfig` 在配置锁内读取最新值、合并显式字段并一次保存，成功后完整回显含明文 Token 的配置；`--rotate-token` 负责首次生成或替换。`config` 不设查看、修改子命令或兼容别名，帮助等展示选项不触发写入。GUI 仍通过 `SaveConfig` 提交表单中的完整配置，两者共用校验。具体用法见 [CLI 命令与配置](specs/agent-mcp.md#cli-命令与配置)。
 
+共享 HTTP 入口默认从 Bearer 请求头读取预共享 Token。仅在关闭局域网访问并监听本机回环地址时，可为 `/mcp` 开启[本机 URL 鉴权](specs/agent-mcp.md#本机-url-鉴权)。CLI 配置回显和 GUI 运行地址按需显示含明文 Token 的连接地址。实例描述、`mcp status`、日志和错误沿用不含 Token 的服务地址。文件传输链接使用独立签名。
+
 CLI 前台日志持续消费同一共享 History，按游标串行输出：`DEBUG`／`INFO` 写 stdout，`WARN`／`ERROR` 及宿主诊断写 stderr，不转发远端命令输出正文。共享格式化器按 GUI 的 ANSI 语义处理级别、时间、连接 ID 与命令输入，实际色值由外部终端决定。默认标准详细程度和自动颜色模式；Ctrl+C 停止服务后保留终端已有日志与滚动历史，不清屏。完整约定见 [CLI 前台日志与输出](specs/agent-mcp.md#cli-前台日志与输出)。
 
 `agentmcp.History` 是宿主内共享的 3000 条操作仓库，各 Engine 使用同一把锁保护记录、输入和输出引用；按 ID 的 Map 负责业务索引，FIFO 只负责回收。2500 条去重索引不复制命令输入或结果。原始输入限额 16 MiB，输出仍按单任务 8 MiB、宿主 64 MiB 和最多 32 KiB 的共享字节块回收。GUI 通过 Wails 调用 `Runtime.Connections`、`CloseConnection` 和 `History.Read`，不拥有独立业务状态；后者提供有序游标、缺口和分页，CLI 也从同一接口读取并用 `FormatLogLine` 输出纯文本／ANSI 日志。服务重启保留日志游标与有界历史，同时解除旧 Engine 引用；旧实例 ID 不恢复。完整规则见 [MCP 方案](specs/agent-mcp.md#重试与自动清理)。

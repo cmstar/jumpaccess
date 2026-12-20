@@ -12,9 +12,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/cmstar/jumpaccess/internal/config"
@@ -157,7 +159,8 @@ func (r *Runtime) startLocked(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	info := Instance{ID: hex.EncodeToString(id[:]), Host: r.host, URL: cfg.URL(), StartedAt: time.Now().UTC(), Config: cfg.WithoutToken(), ConfigFingerprint: configFingerprint(cfg)}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Address())
+	listenConfig := mcpListenConfig(cfg)
+	listener, err := listenConfig.Listen(ctx, "tcp", cfg.Address())
 	if err != nil {
 		r.lastError = "MCP 监听失败，请检查地址或端口占用"
 		r.history.Record(info.ID, "service_failed", "ERROR", 1, r.lastError)
@@ -204,6 +207,21 @@ func (r *Runtime) startLocked(ctx context.Context) (Status, error) {
 		close(run.finished)
 	}()
 	return r.localStatus(cfg, true), nil
+}
+
+func mcpListenConfig(cfg config.MCP) net.ListenConfig {
+	var lc net.ListenConfig
+	if cfg.AllowURLToken {
+		// 在解析 localhost 后、绑定套接字前再次检查，防止解析到非回环地址。
+		lc.Control = func(_, address string, _ syscall.RawConn) error {
+			addr, err := netip.ParseAddrPort(address)
+			if err != nil || !addr.Addr().IsLoopback() {
+				return errors.New("MCP URL Token 仅允许监听本机回环地址")
+			}
+			return nil
+		}
+	}
+	return lc
 }
 
 // Wait 等待当前监听结束，不依赖运行期间可能发生变化的磁盘配置。

@@ -171,6 +171,83 @@ func TestGUIMCPRejectsInvalidPortBeforeSaving(t *testing.T) {
 	}
 }
 
+func TestGUIMCPURLTokenAppliesOnlyAfterRestart(t *testing.T) {
+	root := t.TempDir()
+	app, err := newDesktopApp(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.shutdown(context.Background()) })
+	state, err := app.GetMCPStatus()
+	if err != nil || state.Config.AllowURLToken {
+		t.Fatal("URL Token 应默认关闭", err)
+	}
+	cfg := state.Config
+	cfg.Token, err = app.GenerateMCPToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AllowURLToken, cfg.AllowLAN = true, true
+	if _, err := app.SaveMCPConfig(cfg); err == nil {
+		t.Fatal("GUI 不应允许局域网与 URL Token 同时启用")
+	}
+	cfg.AllowLAN = false
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Port = listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	if _, err := app.SaveMCPConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	started, err := app.StartMCP()
+	if err != nil || started.Instance == nil || started.Instance.URL != cfg.URL() || !started.Instance.Config.AllowURLToken {
+		t.Fatal("GUI 实例地址或运行配置错误", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "mcp-instance.json"))
+	if err != nil || strings.Contains(string(data), cfg.Token) {
+		t.Fatal("实例描述不应包含 Token", err)
+	}
+	endpoint := started.Instance.URL + "?token=" + cfg.Token
+	cfg.AllowURLToken = false
+	if saved, err := app.SaveMCPConfig(cfg); err != nil || !saved.RestartRequired || !saved.Instance.Config.AllowURLToken {
+		t.Fatal("保存不应改变运行中的鉴权方式", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "gui-url-test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal("GUI 宿主未接受带 Token 的地址")
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_server_info"})
+	session.Close()
+	if err != nil || result.IsError {
+		t.Fatal("仅通过地址调用 GUI 宿主工具失败")
+	}
+	if restarted, err := app.RestartMCP(); err != nil || restarted.RestartRequired || restarted.Instance.Config.AllowURLToken {
+		t.Fatal("GUI 重启未关闭 URL Token", err)
+	}
+	resp, err := (&http.Client{Timeout: time.Second}).Get(endpoint)
+	if err != nil {
+		t.Fatal("GUI 重启后无法访问")
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatal("关闭并重启后仍接受 URL Token")
+	}
+	logs, err := app.ReadMCPLogs(0, 100)
+	if err != nil || len(logs.Lines) == 0 {
+		t.Fatal("无法检查 GUI 日志", err)
+	}
+	for _, line := range logs.Lines {
+		if strings.Contains(line.Text, cfg.Token) {
+			t.Fatal("GUI 日志包含 Token")
+		}
+	}
+}
+
 func TestMCPTLSFilePickerOptions(t *testing.T) {
 	directory := t.TempDir()
 	for _, kind := range []string{"certificate", "key"} {

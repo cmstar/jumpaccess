@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { MCPSettings } from './MCPSettings'
 import { NotificationProvider } from './Notifications'
+import { createMCPPreviewBackend } from '../lib/mcpPreviewBackend'
 import type { MCPBackend, MCPStatus } from '../lib/mcpTypes'
 
 const token = 'A'.repeat(43), nextToken = 'B'.repeat(42) + 'A'
-const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, tlsCert: '', tlsKey: '', token }
+const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, allowURLToken: false, tlsCert: '', tlsKey: '', token }
 const stopped: MCPStatus = { state: 'stopped', instance: null, config, tokenConfigured: true, restartRequired: false, error: '' }
 const running: MCPStatus = { ...stopped, state: 'running', instance: { id: 'instance', host: 'gui', url: 'http://127.0.0.1:39287/mcp', startedAt: '2026-10-16T00:00:00Z', config: { ...config, token: '' } } }
 function backend(overrides: Partial<MCPBackend> = {}): MCPBackend {
@@ -167,6 +168,81 @@ test('局域网允许保存无 TLS 的 HTTP + Token 配置', async () => {
   await userEvent.click(screen.getByRole('switch', { name: '允许 MCP 局域网访问' }))
   await userEvent.click(screen.getByRole('button', { name: '保存' }))
   expect(api.saveConfig).toHaveBeenCalledWith({ ...config, listenHost: '0.0.0.0', allowLAN: true })
+})
+
+test('URL Token 默认为关，重启后显示和复制完整地址，忽略未保存草稿', async () => {
+  const user = userEvent.setup(), api = createMCPPreviewBackend()
+  const started = await api.start(), url = 'http://127.0.0.1:39287/mcp'
+  render(view(api))
+  const toggle = await screen.findByRole('switch', { name: '允许通过 URL 传递 Token' })
+  const copy = screen.getByRole('button', { name: '复制当前服务地址' })
+  const address = screen.getByLabelText('MCP 实际地址')
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await user.click(toggle)
+  await user.click(copy)
+  expect(await navigator.clipboard.readText()).toBe(url)
+  await user.click(screen.getByRole('button', { name: '重置' }))
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await user.click(toggle)
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  expect((await api.status()).config.allowURLToken).toBe(true)
+  expect(address.textContent).toBe(url)
+  expect(screen.getByText('仅复制不含 Token 的地址')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '重启' }))
+  expect(address.textContent).toBe(url + '?token=' + started.config.token)
+  await user.click(screen.getByRole('button', { name: '生成' }))
+  await user.click(copy)
+  expect(address.textContent).toBe(url + '?token=' + started.config.token)
+  expect(await navigator.clipboard.readText()).toBe(address.textContent)
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  expect(address.textContent).toBe(url)
+  await user.click(copy)
+  expect(await navigator.clipboard.readText()).toBe(url)
+  await user.click(screen.getByRole('button', { name: '重启' }))
+  await user.click(copy)
+  expect(address.textContent).toBe(url + '?token=' + (await api.status()).config.token)
+  expect(await navigator.clipboard.readText()).toBe(address.textContent)
+})
+
+test.each(['localhost', '127.0.0.2', '::1', '::ffff:127.0.0.1'])('回环地址 %s 支持 URL Token', async listenHost => {
+  const api = backend()
+  render(view(api))
+  fireEvent.change(await screen.findByLabelText('MCP 监听地址'), { target: { value: listenHost } })
+  await userEvent.click(screen.getByRole('switch', { name: '允许通过 URL 传递 Token' }))
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(api.saveConfig).toHaveBeenCalledWith({ ...config, listenHost, allowURLToken: true })
+})
+
+test.each(['0.0.0.0', '::', '192.168.1.1', '127.0.0.1'])('切换到 %s 或开启局域网后拒绝保存 URL Token，可手动关闭', async listenHost => {
+  const api = backend()
+  render(view(api))
+  const toggle = await screen.findByRole('switch', { name: '允许通过 URL 传递 Token' })
+  await userEvent.click(toggle)
+  if (listenHost === '127.0.0.1') await userEvent.click(screen.getByRole('switch', { name: '允许 MCP 局域网访问' }))
+  else fireEvent.change(screen.getByLabelText('MCP 监听地址'), { target: { value: listenHost } })
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('MCP URL Token 仅限本机监听')
+  expect(api.saveConfig).not.toHaveBeenCalled()
+  await userEvent.click(toggle)
+  expect(toggle).toBeDisabled()
+})
+
+test.each([
+  ['https://[::1]:39287/mcp', {}, true],
+  ['https://example.org:39287/mcp', {}, false],
+  ['https://[::1]:39288/mcp', {}, false],
+  ['https://[::1]:39287/mcp', { allowLAN: true }, false],
+  ['https://[::1]:39287/mcp', { listenHost: '::' }, false],
+] as const)('外部实例仅在地址和已保存配置匹配时复制 Token：%s %j', async (url, changes, includeToken) => {
+  const user = userEvent.setup()
+  const settings = { ...config, allowURLToken: true, listenHost: '::1', tlsCert: 'cert', tlsKey: 'key' }
+  const instance = { ...running.instance!, host: 'cli', url, config: { ...settings, ...changes, token: '' } }
+  render(view(backend({ status: vi.fn().mockResolvedValue({ ...running, state: 'external', config: settings, instance }) })))
+  await user.click(await screen.findByRole('button', { name: /复制当前服务地址/ }))
+  const address = screen.getByLabelText('MCP 实际地址').textContent
+  expect(address).toBe(includeToken ? url + '?token=' + token : url)
+  expect(await navigator.clipboard.readText()).toBe(address)
+  if (!includeToken) expect(screen.getByText('仅复制不含 Token 的地址')).toBeInTheDocument()
 })
 
 test('启动失败保留停止状态；外部宿主不能在本窗口启停或重启', async () => {

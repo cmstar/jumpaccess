@@ -40,6 +40,26 @@ func waitRuntimeFixture(t *testing.T) *Runtime {
 	return runtime
 }
 
+func TestURLTokenChecksResolvedAddressBeforeBinding(t *testing.T) {
+	cfg := config.DefaultMCP()
+	cfg.ListenHost, cfg.AllowURLToken = "localhost", true
+	check := mcpListenConfig(cfg).Control
+	if check == nil {
+		t.Fatal("URL Token 未检查实际绑定地址")
+	}
+	// 在内存中模拟 localhost 的不同解析结果，避免绑定外部网卡。
+	for _, addr := range []string{"127.0.0.1:39287", "[::1]:39287", "[::ffff:127.0.0.2]:39287"} {
+		if err := check("tcp", addr, nil); err != nil {
+			t.Errorf("回环地址 %s 应允许监听: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"192.0.2.10:39287", "0.0.0.0:39287", "[::]:39287", "localhost:39287"} {
+		if err := check("tcp", addr, nil); err == nil {
+			t.Errorf("不应绑定 %s", addr)
+		}
+	}
+}
+
 func TestRuntimeWaitTracksListenerWithoutReadingSavedConfig(t *testing.T) {
 	runtime := waitRuntimeFixture(t)
 	if err := os.WriteFile(runtime.settings.Store.Path, []byte("invalid = ["), 0600); err != nil {

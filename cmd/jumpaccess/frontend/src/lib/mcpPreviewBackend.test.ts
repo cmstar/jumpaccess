@@ -81,3 +81,18 @@ test('演示 Token 显式标为样例，配置修改只在重启时更新运行�
   expect(restarted).toMatchObject({ restartRequired: false, instance: { url: 'http://127.0.0.1:39300/mcp' } })
   expect((await other.status()).config.port).toBe(39287)
 })
+
+test('演示 URL Token 只允许本机，实例地址和日志始终不含 Token', async () => {
+  const backend = createMCPPreviewBackend()
+  const { config } = await backend.status()
+  expect(config.allowURLToken).toBe(false)
+  const enabled = { ...config, allowURLToken: true }
+  await expect(backend.saveConfig({ ...enabled, allowLAN: true })).rejects.toThrow('仅限本机')
+  await expect(backend.saveConfig({ ...enabled, listenHost: '::' })).rejects.toThrow('仅限本机')
+  expect((await backend.status()).config).toEqual(config)
+  await backend.saveConfig(enabled)
+  const { instance } = await backend.start()
+  expect(instance?.config.allowURLToken).toBe(true)
+  expect(instance?.url).toBe('http://127.0.0.1:39287/mcp')
+  expect(JSON.stringify([instance, await backend.logs(0, 100)])).not.toContain(config.token)
+})

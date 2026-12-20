@@ -5,7 +5,7 @@ import { NotificationProvider } from './Notifications'
 import { createPreviewBackend } from '../lib/previewBackend'
 import type { MCPBackend, MCPLogLine, MCPStatus } from '../lib/mcpTypes'
 
-const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, token: 'A'.repeat(43) }
+const config = { listenHost: '127.0.0.1', port: 39287, allowLAN: false, allowURLToken: false, token: 'A'.repeat(43) }
 const status: MCPStatus = { state: 'running', config, tokenConfigured: true, restartRequired: false, error: '', instance: { id: 'instance', host: 'gui', url: 'http://127.0.0.1:39287/mcp', startedAt: '2026-10-18T00:00:00Z', config }, counts: { connections: 1, ssh_connections: 0, connecting: 0, executions: 1, unknown_executions: 0, draining: false } }
 const line = (sequence: number, text: string, detail = 1): MCPLogLine => ({ sequence, text, detail, severity: detail === 3 ? 'DEBUG' : 'INFO', time: '2026-10-18T00:00:00Z', instance: 'instance', event: 'tool_call' })
 function api(lines: MCPLogLine[]): MCPBackend {
