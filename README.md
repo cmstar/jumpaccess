@@ -16,6 +16,7 @@ JumpAccess 是一个面向 [JumpServer](https://github.com/jumpserver/jumpserver
 - 以 SSH 客户端方式直接连接远程 Asset。
 - 作为通用 SSH `ProxyCommand` 被兼容的终端或 SSH 客户端调用，不与某个具体终端产品耦合。
 - 通过 TOML 管理多个 JumpServer Profile 以及 Asset 别名等非敏感配置。
+- 通过[本机资产标签](docs/manual/asset-tags.md)记录内网 IP、用途等信息，在桌面端、CLI 和 MCP 中按多个关键词检索授权资产。
 - `jumpctl` 支持 Windows、macOS，以及 Ubuntu 24.04 LTS 上的 Linux amd64/arm64；桌面 GUI 支持 Windows 和 macOS。Ubuntu 22.04 LTS 预期兼容但尚未纳入持续验证，Ubuntu 20.04 LTS 及更早版本不在正式支持范围。OAuth Token 以仅当前用户可访问的 Profile 独立文件保存。
 
 首个兼容性参考基线是 JumpServer Client `v4.1.6` 所使用的协议和接口。它是分析参考，不表示本项目依赖该桌面 Client 才能运行。

@@ -60,7 +60,8 @@ JumpAccess 使用单个 Go module `github.com/cmstar/jumpaccess` 承载共享能
 | --- | --- |
 | 入口适配器 | `cmd/jumpctl` 和 `internal/cli` 已建立；负责参数与进程 I/O，不承载 JumpServer 协议细节 |
 | 应用层 | `internal/application/settings` 承载 Profile、Organization 与 Alias 修改，`internal/application/auth` 承载登录状态与 Token 生命周期，`internal/application/resources` 和 `internal/application/connect` 分别负责资源查询与连接编排 |
-| 桌面应用层 | `internal/application/desktop` 把启动状态、Profile 认证摘要、Organization、分页 Asset、Account、Alias、快速搜索、GUI 偏好、Tab 工作区和许可证整理为 Wails 可绑定的类型化 API，并协调异步主机密钥确认；本地 Alias 搜索结果与远端 Asset 按 ID 去重 |
+| [资产标签与检索](specs/asset-tags.md) | `internal/tags` 负责本机定义、UUID 关联、兼容性判断与查询分词。`internal/application/assetquery` 在资源服务返回的授权范围内匹配资产、别名和标签，供 GUI、CLI 和 MCP 共用。连接解析仍直接使用资源服务 |
+| 桌面应用层 | `internal/application/desktop` 把启动状态、Profile 认证摘要、Organization、分页 Asset、Account、Alias、资产标签、快速搜索、GUI 偏好、Tab 工作区和许可证整理为 Wails 可绑定的类型化 API，并协调异步主机密钥确认；本地 Alias 搜索结果与远端 Asset 按 ID 去重 |
 | 依赖装配 | `internal/bootstrap` 统一构造 CLI 与 GUI 共用的配置、HTTP、Token、认证、资源和连接服务；终端 I/O 与 ProxyCommand 仍由 CLI 适配层负责 |
 | OAuth | `internal/oauth` 已实现 Discovery、Authorization Code + PKCE、严格 state 校验、浏览器启动、`jms://auth/callback` 手工回调、Token 获取、刷新与撤销；GUI 通过内存中的登录尝试完成“打开浏览器—粘贴回调—交换 Token”，发布版私有协议注册与进程间回调转交尚未实现 |
 | 配置 | `internal/config` 管理 Profile、Alias、行为配置以及 MCP 网络设置与访问 Token；校验已知字段并原子保存 TOML，与 `internal/guiconfig` 共用 `internal/configfile` 保留其他版本写入的未知字段和较高版本号；OAuth 凭据独立保存 |
@@ -70,7 +71,7 @@ JumpAccess 使用单个 Go module `github.com/cmstar/jumpaccess` 承载共享能
 | JumpServer 集成 | `internal/jumpserver` 已实现 Organization、Asset、Account、Connection Token 和 `jms://` client-url 协议；`internal/application/connect` 负责资产首个匹配解析、账号选择与连接准备 |
 | SSH | `internal/sshclient` 提供 CLI 与 GUI 共用的可注入数据流会话；`internal/application/sshsession` 管理多个 GUI 会话、输入、窗口变化、取消、状态与批量输出；`internal/sshproxy` 将本地 SSH server session 映射到上游 SSH client channel；`internal/sshhostkey` 维护两层主机信任 |
 | SFTP | `internal/sftpclient` 在独立 SSH transport 上打开 SFTP subsystem，复用 gateway 主机信任；`internal/application/sftpsession` 管理目录、文件操作和进程内传输队列，流式 I/O 留在 Go，前端只接收元数据与进度 |
-| 桌面前端 | `cmd/jumpaccess/frontend` 使用 React 和 xterm.js 表现浏览器式 Tab 栏、Profile、Organization、分页 Asset、行内 Alias、GUI 偏好及多会话终端；纯 reducer 管理单例页和可重复 SSH/SFTP Tab，生产环境只通过 Wails 绑定访问应用服务，Vite 开发服务器使用独立的内存预览适配器 |
+| 桌面前端 | `cmd/jumpaccess/frontend` 使用 React 和 xterm.js 表现浏览器式 Tab 栏、Profile、Organization、分页 Asset、资产标签和标签管理、行内 Alias、GUI 偏好及多会话终端；纯 reducer 管理单例页和可重复 SSH/SFTP Tab，生产环境只通过 Wails 绑定访问应用服务，Vite 开发服务器使用独立的内存预览适配器 |
 
 ## 关键数据流
 
@@ -100,7 +101,7 @@ GUI 新建 Alias 使用 `settings.CreateAlias`，在配置锁内原子检查名�
 
 `model/useHostKeyPrompts` 按请求 ID 排队，异步决定仅移除对应请求，已失效的请求不会堵住后续确认。资产授权详情属于 Profile/Organization 上下文，切换上下文必须清理旧详情及待处理操作。
 
-GUI 分别维护资产页当前结果和当前 Profile／Organization 累计加载的资产集合；分页或搜索返回的资产按 ID 合并更新，完整的无搜索结果则替换集合。手动同步和每 24 小时的自动同步共用一个入口，按搜索词重读已浏览的分页，并对缓存差集从授权资产列表按 ids 分批核对，每批最多 100 个 ID。分页、核对和认证状态读取全部成功后统一更新视图与缓存。快速连接用自己的搜索词筛选已加载资产，并匹配当前 Profile 和 Organization 的本地 Alias。命中尚未加载的目标时，按绑定的资产引用补查，将成功返回的资产、账号和协议信息加入当前窗口缓存。同一目标的多个别名共用补查结果。已加载集合为空时，同时保留远端资产关键词搜索。Alias 修改同步更新列表、集合、快速搜索结果及详情。切换上下文、退出登录或修改当前站点地址时清理集合，集合不持久化。快速搜索按 effect 生命周期隔离已经发出的请求；旧查询、旧 Profile 和已经关闭的搜索窗口不再接收其迟到结果或错误。SFTP 修改弹窗绑定发起时的 Session ID，断连和重连清理旧目录、选择与弹窗；操作代际用于隔离旧修改、原生文件选择和冲突决定的异步完成。代际隔离只防止旧结果更新新界面，已经发到远端的操作仍由原 Session 的后端生命周期负责。
+GUI 分别维护资产页当前结果和当前 Profile／Organization 累计加载的资产集合；分页或搜索返回的资产按 ID 合并更新，完整的无搜索结果则替换集合。手动同步和每 24 小时的自动同步共用一个入口，按搜索词重读已浏览的分页，并对缓存差集从授权资产列表按 ids 分批核对，每批最多 100 个 ID。分页、核对和认证状态读取全部成功后统一更新视图与缓存。快速连接用自己的搜索词筛选已加载资产，并匹配当前 Profile 和 Organization 的本地 Alias。命中尚未加载的目标时，按绑定的资产引用补查，将成功返回的资产、账号和协议信息加入当前窗口缓存。同一目标的多个别名共用补查结果。多关键词、含空格的短语、命中尚未加载资产的标签或集合为空时，快速连接调用共享检索服务补充结果。Alias 修改同步更新列表、集合、快速搜索结果及详情。切换上下文、退出登录或修改当前站点地址时清理集合，集合不持久化。快速搜索按 effect 生命周期隔离已经发出的请求；旧查询、旧 Profile 和已经关闭的搜索窗口不再接收其迟到结果或错误。SFTP 修改弹窗绑定发起时的 Session ID，断连和重连清理旧目录、选择与弹窗；操作代际用于隔离旧修改、原生文件选择和冲突决定的异步完成。代际隔离只防止旧结果更新新界面，已经发到远端的操作仍由原 Session 的后端生命周期负责。
 
 浏览器演示通过独立的 Vite `demo` 模式加载真实 React 界面与 `createPreviewBackend` 内存实例，提供已配置、首次使用、登录过期和 MCP 首次配置场景；刷新页面重置数据。模拟 SSH 仅解释预设命令，SFTP 仅操作内存目录。MCP 通过独立内存后端模拟服务生命周期、连接管理和分级日志，使用显式标识的演示 Token，不监听端口、不执行远端命令。演示模块不进入正常生产前端构建，也不装配 Go 服务或访问正式配置和凭据。桌面程序尚无演示启动参数。文档截图由独立 Playwright 脚本在人工触发时生成，输出到 `docs/screenshots`，支持只运行 MCP 场景，不属于构建、测试或发布流程。
 
@@ -205,6 +206,8 @@ ProxyCommand 有两层独立主机信任：
 2. JumpAccess 使用应用根目录的 `known_hosts` 验证上游 JumpServer gateway。Proxy 模式不接受未知密钥，用户需先通过直接 SSH 审阅指纹。
 
 ## 数据与平台边界
+
+当前用户应用根目录下的 `tags.json` 保存所有 Profile 共用的明文标签。标签变更使用独立文件锁，持锁重读修订号后通过同目录临时文件替换。未知格式或修订冲突会拒绝写入。桌面端通过 `ListTags` 与 `ChangeTag` 获取和更新本机数据，MCP 的资产查询仅附带已授权资产的标签。标签数据不写入 JumpServer。
 
 `config.toml` 与 `gui.toml` 采用前向兼容读写：未知字段不阻止启动，较高版本号在已知结构仍可解析且校验通过时允许读取；现有旧版 GUI 迁移继续生效。保存前重新读取原文件，按当前模型更新已知字段，保留未知字段及较高版本号，不将已经删除的 Profile、Alias 或 Tab 恢复回来。Tab 扩展字段按 ID 对应，排序不改变归属；原文件无法解析时停止保存，避免丢失未知数据。保存保留字段值，不承诺保留 TOML 注释与排版；未知字段在当前版本中不生效。决策及兼容边界见 [配置前向兼容](decisions/20261029-config-forward-compatibility.md)。
 
