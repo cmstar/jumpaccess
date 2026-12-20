@@ -51,11 +51,10 @@ function ScopeSelect({ scopes, onChange }: { scopes: string[]; onChange: (scopes
 
 function TagPreview({ draft }: { draft: TagDefinition }) {
   const samples = { string: '示例文本', number: '123', boolean: 'true', flag: '', enum: '示例选项' }
-  const examples = draft.type === 'enum' ? draft.options.filter(option => option.name.trim()) : []
-  const values = examples.length ? examples.map(option => option.name) : [samples[draft.type]]
+  const option = draft.type === 'enum' ? draft.options.find(item => item.name.trim()) : undefined
   return <div className="tag-preview" role="group" aria-label="标签预览">
     预览
-    {values.map((value, index) => <TagChip key={index} definition={draft.name ? draft : { ...draft, name: '示例标记' }} value={value} />)}
+    <TagChip definition={draft.name ? draft : { ...draft, name: '示例标记' }} value={option?.name ?? samples[draft.type]} />
   </div>
 }
 
@@ -114,7 +113,11 @@ export function TagDefinitionForm({ catalog, initial, busy, asset, error, status
         <label className="tag-field">值类型
           <select autoComplete="off" value={draft.type} onChange={event => {
             const type = event.target.value as TagDefinition['type']
-            patch({ type, options: type === 'enum' && !draft.options.length ? [blankOption] : draft.options })
+            patch({
+              type,
+              multi: draft.id ? draft.multi : type === 'string',
+              options: type === 'enum' && !draft.options.length ? [blankOption] : draft.options,
+            })
           }}>
             {Object.entries(tagTypeNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>

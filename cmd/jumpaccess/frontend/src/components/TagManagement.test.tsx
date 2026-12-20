@@ -28,7 +28,24 @@ test('预览使用值类型示例，不取资产值，未使用的标签也能�
   }
   fireEvent.click(button('管理环境'))
   expect(preview()).toHaveTextContent('生产')
-  expect(preview()).toHaveTextContent('开发')
+  expect(preview().querySelectorAll('.tag-chip')).toHaveLength(1)
+})
+
+test('新建定义按类型采用与 CLI 一致的多值默认值，已有标签保留设置', () => {
+  render(<TagManagement catalog={catalog} onChange={vi.fn()} />)
+  const type = () => screen.getByLabelText('值类型')
+  const multi = () => screen.getByLabelText('允许多值')
+  fireEvent.change(type(), { target: { value: 'number' } })
+  expect(multi()).toBeChecked()
+  fireEvent.click(button('新建标签'))
+  expect(multi()).toBeChecked()
+  fireEvent.change(type(), { target: { value: 'number' } })
+  expect(multi()).not.toBeChecked()
+  fireEvent.change(type(), { target: { value: 'enum' } })
+  expect(multi()).not.toBeChecked()
+  expect(preview()).toHaveTextContent('示例选项')
+  fireEvent.click(multi())
+  expect(multi()).toBeChecked()
 })
 
 test('默认颜色和枚举选项提供色块、自定义色及跟随默认，保留选项 ID 和范围', async () => {
