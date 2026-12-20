@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, Flag, Pipette, TriangleAlert } from 'lucide-react'
 import { tagColor, tagText, type TagDefinition } from '../lib/tags'
 import './Tags.css'
@@ -121,41 +121,30 @@ export function TagColor({ label, value, inherited = '', onChange }: {
   const id = useId()
   const [mode, setMode] = useState<'presets' | 'custom' | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const popup = useRef<HTMLDivElement>(null)
   const display = value ? palette.find(([, hex]) => hex === value.toUpperCase())?.[0] || value : '跟随默认'
-  useEffect(() => {
-    if (!mode) return
-    const dismiss = (event: MouseEvent) => {
-      if (!popup.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) setMode(null)
-    }
-    document.addEventListener('click', dismiss, true)
-    return () => document.removeEventListener('click', dismiss, true)
-  }, [mode])
 
-  function close() {
-    setMode(null)
+  function returnToTrigger(nextMode: 'presets' | null) {
+    setMode(nextMode)
     trigger.current?.focus({ preventScroll: true })
-  }
-  function choose(color: string) {
-    onChange(color)
-    close()
   }
   function option(name: string, color: string) {
     const selected = color === value.toUpperCase()
-    return <button key={name} type="button" className="tag-color-option" aria-pressed={selected} onClick={() => choose(color)}>
+    return <button key={name} type="button" className="tag-color-option" aria-pressed={selected} onClick={() => onChange(color)}>
       <Swatch color={color || inherited} />{name}{selected && <Check aria-hidden="true" />}
     </button>
   }
   return <div className="tag-color" onKeyDown={event => {
-    if (mode && event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close() }
+    if (mode && event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); returnToTrigger(null) }
   }}>
     <button type="button" className="tag-select" ref={trigger} aria-expanded={!!mode} aria-controls={mode ? id : undefined}
       aria-label={label + '，' + display} onClick={() => setMode(mode ? null : 'presets')}>
       <Swatch color={value || inherited} />{display}<ChevronDown />
     </button>
-    {mode && <div className="tag-palette" id={id} ref={popup}>
+    {mode && <div className="tag-palette" id={id}>
       {mode === 'custom'
-        ? <CustomColor initial={value || inherited} onChoose={choose} onCancel={close} />
+        ? <CustomColor initial={value || inherited}
+            onChoose={color => { onChange(color); returnToTrigger('presets') }}
+            onCancel={() => returnToTrigger('presets')} />
         : <>
           <div className="tag-presets" role="group" aria-label="预设颜色">{palette.map(([name, color]) => option(name, color))}</div>
           <div className="tag-colors-extra">

@@ -145,13 +145,14 @@ test('仅可选用适合的标签，行内创建定义和值一次提交', async
   expect(screen.queryByRole('option', { name: '数据库版本' })).not.toBeInTheDocument()
   fireEvent.click(button('新建标签'))
   fireEvent.change(screen.getByLabelText('标签名称'), { target: { value: '负责人' } })
+  fireEvent.click(screen.getByRole('switch', { name: '允许多值' }))
   fireEvent.click(button('下一步'))
   expect(onChange).not.toHaveBeenCalled()
   fireEvent.change(screen.getByLabelText('负责人 的值'), { target: { value: '李 四' } })
   fireEvent.click(button('保存'))
   expect(onChange).toHaveBeenCalledWith({
     action: 'set', profile: 'test', organization: 'org', revision: 9, assetId: 'abc',
-    definition: expect.objectContaining({ id: '', name: '负责人', type: 'string', multi: true }), values: ['李 四'],
+    definition: expect.objectContaining({ id: '', name: '负责人', type: 'string', multi: false }), values: ['李 四'],
   })
   await screen.findByRole('button', { name: '添加标签' })
 })

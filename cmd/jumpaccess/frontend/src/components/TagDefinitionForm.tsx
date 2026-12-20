@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Boxes, ChevronDown, Minus, Plus } from 'lucide-react'
 import { newTagDefinition, tagApplies, type TagCatalog, type TagDefinition, type TagOption } from '../lib/tags'
 import type { Asset } from '../lib/backend'
@@ -75,6 +75,7 @@ interface DefinitionFormProps {
 const blankOption = { id: '', name: '', color: '' }
 
 export function TagDefinitionForm({ catalog, initial, busy, asset, error, status, onSubmit, onCancel, children }: DefinitionFormProps) {
+  const multiId = useId()
   const [edit, setEdit] = useState<{ draft: TagDefinition; revision: number }>()
   const draft = edit?.draft || initial || newTagDefinition()
   const [problem, setProblem] = useState('')
@@ -125,9 +126,13 @@ export function TagDefinitionForm({ catalog, initial, busy, asset, error, status
           </select>
         </label>
         <ScopeSelect scopes={draft.scopes} onChange={scopes => patch({ scopes })} />
-        {!single && <label className="tag-check tag-multi">
-          <input autoComplete="off" type="checkbox" checked={draft.multi} onChange={event => patch({ multi: event.target.checked })} />允许多值
-        </label>}
+        {!single && <div className="setting-row">
+          <label htmlFor={multiId}>允许多值</label>
+          <button id={multiId} type="button" role="switch" aria-checked={draft.multi}
+            className={draft.multi ? 'switch on' : 'switch'} onClick={() => patch({ multi: !draft.multi })}>
+            <span />
+          </button>
+        </div>}
       </div>
       <div className="tag-field">
         默认颜色<TagColor label="默认颜色" value={draft.color} onChange={color => patch({ color })} />

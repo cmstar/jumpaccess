@@ -14,6 +14,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     // 仅在布局回归用例中显式载入样式，不影响其他组件测试。
-    css: { include: [/App\.css\?inline$/] },
+    css: { include: [/(App|Tags)\.css\?inline$/] },
   },
 })

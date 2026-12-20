@@ -60,7 +60,9 @@ export function TagManagement({ catalog, hidden, onChange }: TagManagementProps)
 
   return <section hidden={hidden} className="full-pane tag-management">
     <PageHeading title="标签管理" eyebrow="本地标签" icon={Tags}>
-      <button type="button" className="button primary" disabled={busy || !current} onClick={() => select('')}><Plus />新建标签</button>
+      <div className="settings-content">
+        <button type="button" className="button primary" disabled={busy || !current} onClick={() => select('')}><Plus />新建标签</button>
+      </div>
     </PageHeading>
     <div className="tag-layout">
       <nav aria-label="标签列表" className="tag-directory">
@@ -74,14 +76,16 @@ export function TagManagement({ catalog, hidden, onChange }: TagManagementProps)
           {def.id === current?.id && <ChevronRight />}
         </button>)}
       </nav>
-      <TagDefinitionForm key={[editing, current?.id].join(':')} catalog={catalog} initial={current}
-        busy={busy} error={error} status={status} onCancel={() => select(current?.id)}
-        onSubmit={definition => void commit({ revision: catalog.revision, action: 'save', definition })}>
-        {current && <button className="button ghost danger" type="button"
-          onClick={() => setDeleting({ revision: catalog.revision, action: 'delete', tagId: current.id })}>
-          <Trash2 />删除标签
-        </button>}
-      </TagDefinitionForm>
+      <div className="settings-content">
+        <TagDefinitionForm key={[editing, current?.id].join(':')} catalog={catalog} initial={current}
+          busy={busy} error={error} status={status} onCancel={() => select(current?.id)}
+          onSubmit={definition => void commit({ revision: catalog.revision, action: 'save', definition })}>
+          {current && <button className="button ghost danger" type="button"
+            onClick={() => setDeleting({ revision: catalog.revision, action: 'delete', tagId: current.id })}>
+            <Trash2 />删除标签
+          </button>}
+        </TagDefinitionForm>
+      </div>
     </div>
     {deleting && current && deleting.tagId === current.id && deleting.revision === catalog.revision && !hidden &&
       <MCPConfirm title="删除标签" action="确认删除"
