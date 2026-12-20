@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/cmstar/jumpaccess/internal/application/agentmcp"
 	authapp "github.com/cmstar/jumpaccess/internal/application/auth"
@@ -140,6 +142,7 @@ func NewRoot(deps Dependencies) *cobra.Command {
 	root.AddCommand(configCommand)
 	root.AddCommand(newProfileCommand(deps))
 	root.AddCommand(newAliasCommand(deps))
+	root.AddCommand(newTagCommand(deps))
 	root.AddCommand(newAuthCommand(deps))
 	root.AddCommand(newSSHCommand(deps))
 	root.AddCommand(newProxyCommand(deps))
@@ -149,4 +152,15 @@ func NewRoot(deps Dependencies) *cobra.Command {
 	}
 	configureCommandPrefixes(root)
 	return root
+}
+
+func confirmDeletion(input io.Reader) (bool, error) {
+	if input == nil {
+		return false, nil
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read deletion confirmation: %w", err)
+	}
+	return strings.TrimRight(answer, "\r\n") == "yes", nil
 }

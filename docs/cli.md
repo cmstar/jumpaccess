@@ -98,6 +98,40 @@ asset = "asset-id"
 account = "account-id"
 ```
 
+## 资产标签
+
+本机各 Profile 共用 `config.toml` 同目录的 `tags.json`。标签定义全局可用，赋值按资产 UUID 保存。同一 UUID 在不同 Profile 中显示相同的标签。标签以明文保存，MCP 的资产查询也能读取授权资产的标签，请勿记录凭据。
+
+| 命令 | 作用 |
+| --- | --- |
+| `jumpctl tag list` | 查看定义、适用范围、枚举选项和本机已打标的资产数 |
+| `jumpctl tag add <name>` | 新建全局标签，名称不区分大小写 |
+| `jumpctl tag update <name> [--name <new-name>]` | 重命名或修改定义，只更新指定的设置 |
+| `jumpctl tag delete <name>` | 删除定义及跨 Profile 的全部值，无法撤销。提示列出受影响的资产数和值数，只有输入完整的 `yes` 才会删除 |
+| `jumpctl tag show --asset <uuid>` | 逐值显示 `NAME`、`TYPE`、`VALUE`、`ISSUE`，最后一列说明当前校验异常 |
+| `jumpctl tag set <name> --asset <uuid> [--value <value>]... [--create]` | 一次替换该资产上此标签的全部值。加 `--create` 可同时创建新定义，赋值失败时两者都不保存 |
+| `jumpctl tag remove <name> --asset <uuid>` | 移除该资产上此标签的全部值，保留全局定义和其他资产上的值 |
+
+`show`、`set`、`remove` 支持 `--profile` 和 `--organization`，默认使用当前 Profile 和该 Profile 配置的组织。每次都会按 UUID 查询授权资产。全局定义管理可离线操作。
+
+`add`、`update` 和 `set --create` 支持以下定义参数。
+
+- `--type` 可选 `string`（默认）、`number`、`boolean`、`flag` 或 `enum`。数值保留原文和前导零，布尔值填 `true` 或 `false`，无值标记 `flag` 省略 `--value`。
+- `--multi` 允许多个不同值，`--multi=false` 限为单值。新建字符串标签默认允许多值，其他类型默认单值。布尔和无值标记只允许单值。
+- `--scope` 可重复传入，例如 `--scope category:host --scope type:mysql`。命中任一范围即可赋值。指定范围会替换原列表，`--scope all` 恢复全部资产。
+- `--color '#RRGGBB'` 指定默认颜色。枚举使用重复的 `--option` 提供完整选项列表，`--option-color '生产=#E34A50'` 指定单项颜色，`--option-color '生产='` 恢复跟随默认颜色。
+- 枚举选项改名用 `tag update 环境 --rename-option 生产 --to 正式`，已赋的对应值一起改名。该操作不能与 `--option` 同时使用。
+
+修改类型、收窄范围、取消多值或移除枚举选项后，已有值会保留并参与检索。出现异常时可保留原状。再次编辑该标签时需提交符合当前定义的整组值，也可直接移除。其他标签的编辑不受影响。
+
+```shell
+jumpctl tag add 内网IP --scope category:host --multi --color '#357CE9'
+jumpctl tag set 内网IP --asset 738b492a-6e31-482d-9d28-5c0184d2b60f --value 10.2.0.7 --value 10.3.0.7
+jumpctl tag set 用途 --asset 738b492a-6e31-482d-9d28-5c0184d2b60f --create --value 'Order API'
+jumpctl tag add 环境 --type enum --option 生产 --option 测试 --option-color '生产=#E34A50'
+jumpctl asset list --search '10.3.0.7 "Order API"' --tags
+```
+
 ## OAuth
 
 | 命令 | 作用 |
@@ -166,12 +200,18 @@ CLI 和 GUI 使用同一套 Streamable HTTP MCP 核心、配置与工具；同�
 | 命令 | 作用 |
 | --- | --- |
 | `jumpctl organization list [--profile <name>]` | 合并并列出当前用户有权使用的 Organization；`org` 是同义命令 |
-| `jumpctl asset list [--profile <name>] [--organization <org>] [--search <text>] [--offset <count>] [--limit <count>]` | 分页列出匹配的 Asset；`--offset` 默认为 `0`，`--limit` 默认为 `100` |
+| `jumpctl asset list [--profile <name>] [--organization <org>] [--search <text>] [--tags] [--offset <count>] [--limit <count>]` | 分页列出匹配的 Asset，`--tags` 额外展示本机标签。`--offset` 默认为 `0`，`--limit` 默认为 `100` |
 | `jumpctl account list <asset> [--profile <name>] [--organization <org>]` | 精确解析 Asset，并列出其允许的 Account |
 
 Asset 引用可以是 ID、名称或地址。UUID 格式的 ID 直接查询详情；其他引用按每页 100 条搜索，名称和地址不区分大小写、完整匹配。按服务端返回顺序使用第一个精确匹配的 Asset，找到后立即停止，不检查或报告重名歧义；当前页没有匹配且还有后续结果时才继续翻页，全部查完仍无匹配时报找不到资产。分页请求失败或无法推进时返回错误。该规则适用于 `account list`、`ssh` 和 `proxy` 等共用资产解析的操作；`asset list` 保留显式分页行为。重名时的选择取决于服务端返回顺序，自动化和 ProxyCommand 建议在 Alias 中保存稳定 ID。
 
-`asset list` 使用偏移量分页。例如，`jumpctl asset list --offset 100 --limit 100` 会跳过前 100 个匹配结果并获取接下来的最多 100 个。`--offset` 必须大于或等于 `0`，`--limit` 必须大于 `0`；不指定分页参数时保留原有的前 100 条行为。
+`asset list --search` 按空白分词，同一资产必须命中所有词。每个词可分别匹配资产名称、地址、ID、别名、普通标签的值或无值标记的名称。布尔值还支持搜索“是”“否”。匹配不区分大小写，完整命中所有词的资产排在部分字符串命中之前。标签值不能用于直接连接。
+
+双引号包住包含空格的短语，短语内连续两个双引号代表一个双引号。例如 `--search 'web "Order ""Blue"" API"'` 同时搜索 `web` 和 `Order "Blue" API`。外层单引号由 Shell 处理，内层双引号需原样传给程序。未闭合的短语会报错。
+
+命中本机标签或当前范围内别名的词只在本地匹配。其他词可能作为搜索条件传给 JumpServer。没有合适的远端关键词时，程序会分批读取授权资产，资产较多时查询可能需要更长时间。
+
+`asset list` 在检索和去重后按偏移量分页。例如，`jumpctl asset list --offset 100 --limit 100` 会跳过前 100 个匹配结果并获取接下来的最多 100 个。`--offset` 必须大于或等于 `0`，`--limit` 必须大于 `0`。
 
 所有 `list` 命令默认输出带大写列头的文本表格，并根据本次结果中的最长显示宽度自动对齐，支持中文和组合字符；没有结果时仍输出列头。当前各命令的列为：
 
@@ -179,11 +219,13 @@ Asset 引用可以是 ID、名称或地址。UUID 格式的 ID 直接查询详�
 | --- | --- |
 | `profile list` | `CURRENT`、`PROFILE`、`URL`、`ORGANIZATION` |
 | `alias list` | `ALIAS`、`ASSET`、`ADDRESS`、`ACCOUNT`、`ORGANIZATION` |
+| `tag list` | `NAME`、`TYPE`、`MULTI`、`COLOR`、`SCOPES`、`ASSETS`、`OPTIONS` |
 | `organization list` | `NAME`、`ID` |
 | `asset list` | `NAME`、`ADDRESS`、`TYPE`、`ID` |
+| `asset list --tags` | `NAME`、`ADDRESS`、`TYPE`、`TAGS`、`ID`。标签显示为 `名称=值`，无值标记只显示名称，异常项前有 `!` |
 | `account list` | `NAME`、`USERNAME`、`ID` |
 
-资源列表把名称放在前面，完整 ID 放在最后，不截短。Organization 按名称排序，同名时按 ID 排序；Asset 保持当前页内按名称排序，Account 保持按用户名（缺少时按名称或 ID）排序。名称为空或只有空白时显示“名称未提供”。
+资源列表把名称放在前面，完整 ID 放在最后，不截短。Organization 按名称排序，同名时按 ID 排序。Asset 无关键词时按当前页内名称排序，有关键词时保持检索顺序。Account 按用户名（缺少时按名称或 ID）排序。名称为空或只有空白时显示“名称未提供”。
 
 `alias list` 按别名排序，查询所选 Profile 下对应组织中的资产详情和组织名称：
 

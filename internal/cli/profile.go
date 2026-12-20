@@ -1,13 +1,9 @@
 package cli
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"sort"
-	"strings"
 
 	"github.com/cmstar/jumpaccess/internal/application/settings"
 	"github.com/spf13/cobra"
@@ -71,14 +67,11 @@ func newProfileCommand(deps Dependencies) *cobra.Command {
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Deleting profile %q removes its URL, Organization, Aliases, and OAuth credential. Type yes to confirm: ", name); err != nil {
 				return err
 			}
-			answer := ""
-			if deps.Stdin != nil {
-				answer, err = bufio.NewReader(deps.Stdin).ReadString('\n')
-				if err != nil && !errors.Is(err, io.EOF) {
-					return fmt.Errorf("read deletion confirmation: %w", err)
-				}
+			confirmed, err := confirmDeletion(deps.Stdin)
+			if err != nil {
+				return err
 			}
-			if strings.TrimRight(answer, "\r\n") != "yes" {
+			if !confirmed {
 				_, err := fmt.Fprintln(cmd.ErrOrStderr(), "profile deletion cancelled")
 				return err
 			}
