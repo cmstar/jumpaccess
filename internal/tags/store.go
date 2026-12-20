@@ -47,7 +47,14 @@ func (s Store) Load() (Catalog, error) {
 		return Catalog{}, errors.New("标签文件格式或版本不受支持")
 	}
 	ids, names := map[string]bool{}, map[string]bool{}
-	for _, d := range saved.Definitions {
+	for i := range saved.Definitions {
+		d := &saved.Definitions[i]
+		if d.Scopes == nil {
+			d.Scopes = []string{}
+		}
+		if d.Options == nil {
+			d.Options = []Option{}
+		}
 		if d.ID == "" || ids[d.ID] || names[strings.ToLower(d.Name)] || d.validate() != nil {
 			return Catalog{}, errors.New("标签文件中存在无效或重复的定义")
 		}
@@ -55,12 +62,17 @@ func (s Store) Load() (Catalog, error) {
 		names[strings.ToLower(d.Name)] = true
 	}
 	for id, records := range saved.Records {
-		if !ValidAssetID(id) || id != strings.ToLower(id) {
+		if !ValidAssetID(id) || id != strings.ToLower(id) || records == nil {
 			return Catalog{}, errors.New("标签文件中存在无效的资产 ID")
 		}
 		for key, values := range records {
 			if !ids[key] || len(values) == 0 {
 				return Catalog{}, errors.New("标签文件中存在无效的关联记录")
+			}
+			for _, value := range values {
+				if value != "" && !validText(value) {
+					return Catalog{}, errors.New("标签文件中存在无效的标签文本")
+				}
 			}
 		}
 	}

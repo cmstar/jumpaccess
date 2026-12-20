@@ -179,7 +179,7 @@ func (c *Catalog) saveDefinition(input Definition) (Definition, error) {
 		d.Scopes[i] = strings.ToLower(strings.TrimSpace(scope))
 	}
 	for _, existing := range c.Definitions {
-		if d.ID != existing.ID && strings.EqualFold(d.Name, existing.Name) {
+		if d.ID != existing.ID && strings.ToLower(d.Name) == strings.ToLower(existing.Name) {
 			return Definition{}, errors.New("标签名称已存在")
 		}
 	}

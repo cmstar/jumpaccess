@@ -23,6 +23,9 @@ func SameOrganization(alias, selected string) bool {
 }
 
 func MatchesAlias(alias config.Alias, asset jumpserver.Asset) bool {
+	if tags.ValidAssetID(alias.Asset) {
+		return strings.EqualFold(alias.Asset, asset.ID)
+	}
 	return strings.EqualFold(alias.Asset, asset.ID) || strings.EqualFold(alias.Asset, asset.Name) || strings.EqualFold(alias.Asset, asset.Address)
 }
 

@@ -71,6 +71,14 @@ func (s *recordingSource) ListAssets(ctx context.Context, profile, org, query st
 	return s.source.ListAssets(ctx, profile, org, query, offset, limit)
 }
 
+func TestAliasBoundByUUIDNeverMatchesAnotherAssetsName(t *testing.T) {
+	s := source{[]jumpserver.Asset{{ID: first}, {ID: second, Name: first}}}
+	got, err := List(t.Context(), s, "work", "org", "deploy", 0, 20, map[string]config.Alias{"deploy": {Asset: first}}, tags.Catalog{})
+	if err != nil || got.Count != 1 || got.Results[0].ID != first {
+		t.Fatalf("UUID 绑定误匹配：%+v %v", got, err)
+	}
+}
+
 func TestLocalSearchKeepsMatchedValuesLocal(t *testing.T) {
 	c := tags.Catalog{Definitions: []tags.Definition{{ID: "ip", Type: "string"}}, Records: map[string]map[string][]string{first: {"ip": {"10.8.2.1"}}}}
 	aliases := map[string]config.Alias{"myhost": {Asset: first}}

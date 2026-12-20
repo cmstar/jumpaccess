@@ -28,6 +28,37 @@ func apply(t *testing.T, s Store, cat Catalog, ch Change) Catalog {
 	return next
 }
 
+func TestNameUniquenessSurvivesReload(t *testing.T) {
+	s := ForConfig(filepath.Join(t.TempDir(), "config.toml"))
+	c := apply(t, s, Catalog{}, Change{Action: "save", Definition: &Definition{Name: "İ", Type: "string"}})
+	if _, err := s.Apply(t.Context(), Change{Revision: c.Revision, Action: "save", Definition: &Definition{Name: "i", Type: "string"}}, host()); err == nil {
+		t.Error("名称归一后重复")
+	}
+	if _, err := s.Load(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadNormalizesListsAndRejectsControlCharacters(t *testing.T) {
+	s := ForConfig(filepath.Join(t.TempDir(), "config.toml"))
+	write := func(value string) {
+		t.Helper()
+		data := `{"version":1,"revision":1,"definitions":[{"id":"d","name":"备注","type":"string","color":"#123456"}],"records":{"` + testID + `":{"d":["` + value + `"]}}}`
+		if err := os.WriteFile(s.Path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`\u001b[31m`)
+	if _, err := s.Load(); err == nil {
+		t.Error("不应显示带终端控制字符的记录")
+	}
+	write("")
+	c, err := s.Load()
+	if err != nil || c.Definitions[0].Scopes == nil || c.Definitions[0].Options == nil || c.ForAsset(host())[0].Issue == "" {
+		t.Fatalf("加载历史标记异常: %+v, %v", c, err)
+	}
+}
+
 func TestRulesPreserveOriginalValuesAndOnlyValidateEditedGroup(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "config.toml")
 	s := ForConfig(config)
