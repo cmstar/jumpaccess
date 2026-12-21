@@ -1,5 +1,5 @@
 import type { Asset } from './backend'
-import { emptyTagCatalog, tagIssue, type TagCatalog, type TagChange } from './tags'
+import { emptyTagCatalog, tagIssue, tagShowsName, type TagCatalog, type TagChange } from './tags'
 
 function previewTagCatalog(): TagCatalog {
   return {
@@ -46,7 +46,7 @@ export function previewTags(assets: Asset[], seed: boolean) {
             if (group[id]) group[id] = group[id].map(value => names.get(value) ?? value)
           }
         }
-        const saved = { ...structuredClone(definition), options, id, name }
+        const saved = { ...structuredClone(definition), options, id, name, showName: tagShowsName(definition) }
         if (def) Object.assign(def, saved)
         else next.definitions.push(saved)
         def = saved

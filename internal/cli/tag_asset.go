@@ -34,7 +34,7 @@ func newAssetTagCommand(deps Dependencies, store tags.Store, action string) *cob
 			return fmt.Errorf("--asset requires an asset UUID")
 		}
 		if action == "set" && !create {
-			for _, flag := range []string{"type", "multi", "color", "scope", "option", "option-color"} {
+			for _, flag := range []string{"type", "multi", "show-name", "color", "scope", "option", "option-color"} {
 				if cmd.Flags().Changed(flag) {
 					return fmt.Errorf("--%s requires --create, use tag update for existing definitions", flag)
 				}

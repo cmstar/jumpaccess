@@ -24,7 +24,7 @@ test('新建和编辑标签沿用设置页的内容宽度，表单属性各占�
     const name = screen.getByLabelText('标签名称')
     const fields = name.closest('.tag-properties')
     expect(fields).toHaveStyle({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' })
-    for (const control of [screen.getByLabelText('值类型'), button(/^适用范围/), screen.getByLabelText('允许多值')]) {
+    for (const control of [screen.getByLabelText('值类型'), button(/^适用范围/), screen.getByLabelText('允许多值'), screen.getByLabelText('显示标签名称')]) {
       expect(fields).toContainElement(control)
     }
     expect(name.closest('.settings-content')).toContainElement(name.closest('form'))
@@ -37,15 +37,37 @@ test('新建和编辑标签沿用设置页的内容宽度，表单属性各占�
 test('预览使用值类型示例，不取资产值，未使用的标签也能预览', () => {
   render(<TagManagement catalog={catalog} onChange={vi.fn()} />)
   expect(preview()).toHaveTextContent('预览')
-  expect(preview()).toHaveTextContent('示例文本')
+  expect(preview()).toHaveTextContent('用途: 示例文本')
   expect(screen.queryByText('不可出现在预览中的值')).not.toBeInTheDocument()
   for (const [type, sample] of [['number', '123'], ['boolean', '是'], ['flag', '用途']]) {
     fireEvent.change(screen.getByLabelText('值类型'), { target: { value: type } })
     expect(preview()).toHaveTextContent(sample)
   }
   fireEvent.click(button('管理环境'))
-  expect(preview()).toHaveTextContent('生产')
+  expect(preview()).toHaveTextContent('环境: 生产')
   expect(preview().querySelectorAll('.tag-chip')).toHaveLength(1)
+})
+
+test('新旧标签默认显示名称，关闭后实时预览，保存保留选择，标记不重复显示名称', async () => {
+  const onChange = vi.fn().mockResolvedValue(catalog)
+  render(<TagManagement catalog={catalog} onChange={onChange} />)
+  const toggle = () => screen.getByRole('switch', { name: '显示标签名称' })
+  expect(toggle()).toBeChecked()
+  fireEvent.click(toggle())
+  expect(toggle()).not.toBeChecked()
+  expect(within(preview()).getByText('示例文本')).toBeVisible()
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(button('保存'))
+  expect(onChange).toHaveBeenCalledWith({ revision: 2, action: 'save', definition: { ...purpose, showName: false } })
+  await screen.findByText('已保存')
+  fireEvent.click(button('新建标签'))
+  expect(toggle()).toBeChecked()
+  fireEvent.change(screen.getByLabelText('标签名称'), { target: { value: 'CPU核数' } })
+  fireEvent.change(screen.getByLabelText('值类型'), { target: { value: 'number' } })
+  expect(preview()).toHaveTextContent('CPU核数: 123')
+  fireEvent.change(screen.getByLabelText('值类型'), { target: { value: 'flag' } })
+  expect(screen.queryByRole('switch', { name: '显示标签名称' })).not.toBeInTheDocument()
+  expect(within(preview()).getByText('CPU核数')).toBeVisible()
 })
 
 test('允许多值沿用设置页开关，切换只改草稿，保存后才写入', async () => {

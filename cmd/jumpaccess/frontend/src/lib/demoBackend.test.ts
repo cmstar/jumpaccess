@@ -23,7 +23,9 @@ test('演示支持原子创建标签、检索多值，拒绝过期修改及不�
   const query = { ...ctx, search: 'ops 005432 66', offset: 0, limit: 10 }
   expect((await backend.listAssets(query)).results.map(asset => asset.id)).toEqual([ctx.assetId])
   const tagId = next.definitions.find(def => def.name === definition.name)!.id
-  const changed = await backend.changeTag({ action: 'save', revision: next.revision, definition: { ...definition, id: tagId, multi: false } })
+  expect(next.definitions.find(def => def.id === tagId)?.showName).toBe(true)
+  const changed = await backend.changeTag({ action: 'save', revision: next.revision, definition: { ...definition, id: tagId, multi: false, showName: false } })
+  expect((await backend.listTags()).definitions.find(def => def.id === tagId)?.showName).toBe(false)
   expect(changed.records[ctx.assetId][tagId]).toEqual(['005432', '66'])
   expect((await backend.listAssets(query)).count).toBe(1)
   await backend.changeTag({ action: 'delete', revision: changed.revision, tagId })

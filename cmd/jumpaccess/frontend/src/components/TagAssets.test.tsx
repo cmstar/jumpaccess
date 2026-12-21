@@ -40,16 +40,35 @@ test('普通标签仅搜索值，标记搜索名称，异常原文与布尔显�
 
 test('资产列表显示匹配值并折叠余量，快速连接只显示匹配值', () => {
   const { rerender } = render(<TagSummary catalog={catalog} asset={asset} terms={['10.0.2']} limit={1} />)
-  expect(screen.getByText('10.0.2.11')).toBeVisible()
+  expect(screen.getByText('内网 IP: 10.0.2.11')).toBeVisible()
   expect(screen.getByText('+4')).toBeVisible()
   rerender(<TagSummary catalog={catalog} asset={asset} terms={['重点关注']} onlyMatches />)
   expect(screen.getByText('重点关注')).toBeVisible()
   expect(screen.queryByText('+4')).not.toBeInTheDocument()
+  rerender(<TagSummary catalog={catalog} asset={asset} terms={['否']} onlyMatches />)
+  expect(screen.getByText('定期备份: 否')).toBeVisible()
+  rerender(<TagSummary catalog={catalog} asset={asset} terms={['定期备份']} onlyMatches />)
+  expect(screen.queryByText('定期备份: 否')).not.toBeInTheDocument()
+})
+
+test('同值的不同标签默认各自展示名称，关闭只影响指定标签，多值分别标注', () => {
+  const data: TagCatalog = {
+    revision: 1,
+    definitions: [cpu, { ...cpu, id: 'ram', name: '内存(GB)' }, ip, { ...ip, id: 'env', name: '环境', showName: false }],
+    records: { abc: { cpu: ['4'], ram: ['4'], ip: ['10.0.0.1', '10.0.0.2'], env: ['生产'] } },
+  }
+  render(<TagSummary catalog={data} asset={asset} limit={5} />)
+  for (const text of ['CPU 核数: 4', '内存(GB): 4', '内网 IP: 10.0.0.1', '内网 IP: 10.0.0.2', '生产']) {
+    expect(screen.getByText(text)).toBeVisible()
+  }
+  expect(screen.getByTitle('环境 · 生产')).toHaveTextContent(/^生产$/)
+  expect(tagSearchValues(data, asset.id)).toEqual(['4', '4', '10.0.0.1', '10.0.0.2', '生产'])
 })
 
 test('按组编辑并校验原始值，已有其他异常不阻止修改单个标签', async () => {
   const onChange = openAsset()
   expect(screen.getByText('八核')).toBeVisible()
+  expect(button('复制10.0.1.11')).toHaveTextContent(/^10\.0\.1\.11$/)
   fireEvent.click(button('编辑内网 IP'))
   fireEvent.click(button('增加一个值'))
   fireEvent.change(screen.getAllByLabelText('内网 IP 的值')[2], { target: { value: '10.0.2.11' } })
@@ -145,6 +164,8 @@ test('仅可选用适合的标签，行内创建定义和值一次提交', async
   expect(screen.queryByRole('option', { name: '数据库版本' })).not.toBeInTheDocument()
   fireEvent.click(button('新建标签'))
   fireEvent.change(screen.getByLabelText('标签名称'), { target: { value: '负责人' } })
+  expect(screen.getByRole('switch', { name: '显示标签名称' })).toBeChecked()
+  fireEvent.click(screen.getByRole('switch', { name: '显示标签名称' }))
   fireEvent.click(screen.getByRole('switch', { name: '允许多值' }))
   fireEvent.click(button('下一步'))
   expect(onChange).not.toHaveBeenCalled()
@@ -152,7 +173,7 @@ test('仅可选用适合的标签，行内创建定义和值一次提交', async
   fireEvent.click(button('保存'))
   expect(onChange).toHaveBeenCalledWith({
     action: 'set', profile: 'test', organization: 'org', revision: 9, assetId: 'abc',
-    definition: expect.objectContaining({ id: '', name: '负责人', type: 'string', multi: false }), values: ['李 四'],
+    definition: expect.objectContaining({ id: '', name: '负责人', type: 'string', multi: false, showName: false }), values: ['李 四'],
   })
   await screen.findByRole('button', { name: '添加标签' })
 })

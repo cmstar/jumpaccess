@@ -290,15 +290,16 @@ npm run screenshots
 
 脚本会自行启动并关闭本地演示服务和无界面浏览器。图片统一输出到仓库的 `docs/screenshots` 目录；不同系统的字体渲染可能略有差异。
 
-只更新 MCP 的三张指南截图，或仅检查场景而不写图片：
+使用 `--only=tags` 可单独更新浅色和深色资产列表、标签管理、快速连接四张预览图。`--only=mcp` 只更新三张 MCP 指南截图。加上 `--check` 只检查场景，不写图片。
 
 ```powershell
+npm run screenshots -- --only=tags
 npm run screenshots -- --only=mcp
 npm run screenshots -- --only=mcp --check
 ```
 
 MCP 截图涵盖配置与自动启动、详细日志和连接管理，并嵌入 [MCP Server 指南](docs/manual/agent-mcp.md#在-gui-中使用)。脚本从首次配置场景出发，通过真实界面生成 Token、保存配置并开启“随应用启动 MCP”；第一张图完整展示页头及两张限宽卡片，服务仍处于停止状态。随后切换详细级别并手动启动服务，展示同排的级别提示、样例日志和连接。日志使用终端样式中的系统等宽字体、14px 字号和 1.4 倍行高。MCP 截图中的 Token 显式标为 `DEMO_ONLY`。
 
-在[快速连接](docs/screenshots/quick-connect.png)中输入 `prod 生产`，可以同时找到别名 `prod-db` 和资产 `prod-web-01`。两条结果都带有“生产”标签，并提供 SSH 和 SFTP 入口。
+在[快速连接](docs/screenshots/quick-connect.png)中输入 `prod 生产`，可以同时找到别名 `prod-db` 和资产 `prod-web-01`。两条结果都显示 `环境: 生产`，并提供 SSH 和 SFTP 入口。
 
 截图不在 Agent 工作流程中，UI 发生变更后，需人工执行截图命令，或主动告知 Agent 执行截图，否则不会自动生成新的UI截图。

@@ -211,7 +211,7 @@ func TestResourceToolsThroughHTTPAndMockJumpServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before, err := store.Apply(ctx, tags.Change{Revision: catalog.Revision, Action: "save", Definition: &tags.Definition{Name: "内网 IP", Type: "string", Multi: true}}, jumpserver.Asset{})
+		before, err := store.Apply(ctx, tags.Change{Revision: catalog.Revision, Action: "save", Definition: &tags.Definition{Name: "内网 IP", Type: "string", Multi: true, ShowName: true}}, jumpserver.Asset{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +220,7 @@ func TestResourceToolsThroughHTTPAndMockJumpServer(t *testing.T) {
 			t.Fatalf("名称不符时应提示按正式名称核对，不能自动创建或猜测: %+v", failed)
 		}
 		defs := callOperation[agentmcp.Page[tags.Definition]](t, session, "list_tags", map[string]any{})
-		if !defs.OK || defs.Data == nil || !reflect.DeepEqual(defs.Data.Items, before.Definitions) {
+		if !defs.OK || defs.Data == nil || !reflect.DeepEqual(defs.Data.Items, before.Definitions) || !defs.Data.Items[len(defs.Data.Items)-1].ShowName {
 			t.Fatalf("未返回包含未使用标签的完整定义: %+v", defs)
 		}
 		args["tag_name"] = defs.Data.Items[len(defs.Data.Items)-1].Name

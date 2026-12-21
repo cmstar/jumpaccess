@@ -12,7 +12,7 @@ import (
 // tagFields 供全局定义和首次打标共用。更新时只覆盖明确给出的字段。
 type tagFields struct {
 	name, kind, color       string
-	multi                   bool
+	multi, showName         bool
 	scopes, options, colors []string
 	rename, to              string
 }
@@ -22,6 +22,7 @@ func (f *tagFields) bind(cmd *cobra.Command) {
 	flags.StringVar(&f.kind, "type", "string", "value type: string, number, boolean, flag, or enum")
 	flags.StringVar(&f.color, "color", "", "default color (#RRGGBB)")
 	flags.BoolVar(&f.multi, "multi", false, "allow multiple values (defaults to true for new string tags)")
+	flags.BoolVar(&f.showName, "show-name", true, "show the tag name before its value in the GUI (flags always show their name)")
 	flags.StringArrayVar(&f.scopes, "scope", nil, "replace asset scopes: category:host, type:linux, etc. (repeatable), or all")
 	flags.StringArrayVar(&f.options, "option", nil, "replace enum choices (repeat for each choice)")
 	flags.StringArrayVar(&f.colors, "option-color", nil, "set an enum color with name=#RRGGBB or inherit with name= (repeatable)")
@@ -46,6 +47,9 @@ func (f tagFields) apply(cmd *cobra.Command, d *tags.Definition) error {
 	}
 	if changed("multi") {
 		d.Multi = f.multi
+	}
+	if d.ID == "" || changed("show-name") {
+		d.ShowName = f.showName
 	}
 	if changed("color") {
 		d.Color = f.color

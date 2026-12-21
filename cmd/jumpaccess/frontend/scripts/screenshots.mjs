@@ -8,7 +8,10 @@ import { captureMCPScreenshots } from './mcp-screenshots.mjs'
 // 显式调用才生成截图；不被 build、test、CI 或发布流程调用。
 const checkOnly = process.argv.includes('--check')
 const onlyMCP = process.argv.includes('--only=mcp')
-if (process.argv.slice(2).some(arg => !['--check', '--only=mcp'].includes(arg))) throw new Error('支持 --check（只检查不截图）和 --only=mcp（仅运行 MCP 场景）；无参数时生成全部截图。')
+const onlyTags = process.argv.includes('--only=tags')
+if ((onlyMCP && onlyTags) || process.argv.slice(2).some(arg => !['--check', '--only=mcp', '--only=tags'].includes(arg))) {
+  throw new Error('支持 --check（只检查不截图）。可指定 --only=mcp 或 --only=tags，无参数时生成全部截图。')
+}
 const terminalFont = process.platform === 'win32' ? 'Consolas' : process.platform === 'darwin' ? 'Menlo' : 'monospace'
 const frontend = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.resolve(frontend, '../../../docs/screenshots')
@@ -54,6 +57,7 @@ try {
         await detail.getByText(value, { exact: true }).waitFor()
       }
       if (await page.locator('.asset-row .tag-summary').count() !== 5) throw new Error('演示资产列表的五台资产都应显示标签。')
+      await page.locator('.asset-row .tag-summary').getByText('CPU 核数: 16', { exact: true }).waitFor()
       const wrapped = await page.locator('.asset-table-card .inline-alias-item').evaluateAll(items => items.some(item => {
         const label = item.querySelector('.inline-alias-name').getBoundingClientRect()
         const actions = item.querySelector('.inline-alias-actions').getBoundingClientRect()
@@ -91,7 +95,8 @@ try {
     await page.getByRole('button', { name: '打开标签管理', exact: true }).click()
     const directory = page.getByRole('navigation', { name: '标签列表' })
     await directory.getByRole('button', { name: '管理环境', exact: true }).click()
-    await page.getByRole('group', { name: '标签预览' }).getByText('生产', { exact: true }).waitFor()
+    await page.getByRole('switch', { name: '显示标签名称', checked: true }).waitFor()
+    await page.getByRole('group', { name: '标签预览' }).getByText('环境: 生产', { exact: true }).waitFor()
     await page.getByRole('button', { name: '生产颜色，跟随默认', expanded: false }).waitFor()
     await page.getByRole('button', { name: '测试颜色，橙色', expanded: false }).waitFor()
     if (await directory.getByRole('button').count() !== 6) throw new Error('标签管理应展示六种演示标签。')
@@ -109,7 +114,7 @@ try {
     const quickTargets = await quickDialog.locator('.quick-result-text strong').allTextContents()
     const expectedQuickTargets = ['prod-db', 'prod-web-01']
     if (JSON.stringify(quickTargets) !== JSON.stringify(expectedQuickTargets)) throw new Error('快速连接应展示 prod 生产 同时命中的别名和资产。')
-    if (await quickDialog.getByRole('row').filter({ has: page.getByText('生产', { exact: true }) }).count() !== 2) throw new Error('两条快速连接结果都应展示命中的生产标签。')
+    if (await quickDialog.getByRole('row').filter({ has: page.getByText('环境: 生产', { exact: true }) }).count() !== 2) throw new Error('两条快速连接结果都应展示命中的生产标签。')
     for (const target of expectedQuickTargets) {
       for (const protocol of ['SSH', 'SFTP']) {
         if (!await quickDialog.getByRole('button', { name: `${target}：连接 ${protocol}`, exact: true }).isEnabled()) throw new Error('快速连接截图中的账号与协议必须加载完成，并展示可用的 SSH/SFTP 入口。')
@@ -117,7 +122,9 @@ try {
     }
     if (await quickDialog.getByRole('row', { selected: true }).count() !== 1) throw new Error('快速连接截图必须保留一个选中结果。')
     await capture('quick-connect.png')
+  }
 
+  if (!onlyMCP && !onlyTags) {
     await start()
     await page.getByRole('button', { name: /^打开 Profile，/ }).click()
     await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor()
@@ -243,7 +250,7 @@ try {
     await capture('profile-06-authorized.png')
   }
 
-  await captureMCPScreenshots({ page, start, capture, terminalFont })
+  if (!onlyTags) await captureMCPScreenshots({ page, start, capture, terminalFont })
 
   if (errors.length) throw new Error(errors.join('\n'))
   // 所有场景成功后才写入目标目录，不删除人工保存的其他图片。

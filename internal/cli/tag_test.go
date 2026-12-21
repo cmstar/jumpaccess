@@ -8,6 +8,7 @@ import (
 
 	"github.com/cmstar/jumpaccess/internal/config"
 	"github.com/cmstar/jumpaccess/internal/jumpserver"
+	"github.com/cmstar/jumpaccess/internal/tags"
 )
 
 const taggedAssetID = "22222222-2222-4222-8222-222222222222"
@@ -47,6 +48,37 @@ func mustRunTag(t *testing.T, deps Dependencies, args ...string) string {
 		t.Fatalf("%q: %v", args, err)
 	}
 	return got
+}
+
+func TestTagShowNameDefaultsAndExplicitUpdates(t *testing.T) {
+	deps := tagCommandFixture(t)
+	check := func(name string, want bool) {
+		t.Helper()
+		catalog, err := tags.ForConfig(deps.Store.Path).Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := catalog.DefinitionByName(name)
+		if !ok || d.ShowName != want {
+			t.Fatalf("标签 %q 的名称显示应为 %t，实际定义为 %+v", name, want, d)
+		}
+	}
+	mustRunTag(t, deps, "tag", "add", "CPU核数", "--type", "number")
+	check("CPU核数", true)
+	mustRunTag(t, deps, "tag", "update", "CPU核数", "--show-name=false")
+	mustRunTag(t, deps, "tag", "update", "CPU核数", "--color", "#123456")
+	check("CPU核数", false)
+	mustRunTag(t, deps, "tag", "update", "CPU核数", "--show-name")
+	check("CPU核数", true)
+	mustRunTag(t, deps, "tag", "add", "环境", "--show-name=false")
+	check("环境", false)
+	mustRunTag(t, deps, "tag", "set", "内存", "--create", "--asset", taggedAssetID, "--value", "4")
+	check("内存", true)
+	mustRunTag(t, deps, "tag", "set", "用途", "--create", "--asset", taggedAssetID, "--value", "API", "--show-name=false")
+	check("用途", false)
+	if _, _, err := runTagCommand(t, deps, "tag", "set", "用途", "--asset", taggedAssetID, "--value", "db", "--show-name"); err == nil || !strings.Contains(err.Error(), "--create") {
+		t.Fatal("单独赋值时不允许修改标签定义", err)
+	}
 }
 
 func TestTagCommandsPreserveLocalValuesAndConfirmGlobalDeletion(t *testing.T) {
@@ -146,7 +178,7 @@ func TestTagAssetValuesAcrossProfiles(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mustRunTag(t, deps, "tag", "set", "监控", "--asset", taggedAssetID, "--create", "--type", "boolean", "--value", "true")
+	mustRunTag(t, deps, "tag", "set", "监控", "--asset", taggedAssetID, "--create", "--type", "boolean", "--value", "true", "--show-name=false")
 	mustRunTag(t, deps, "tag", "set", "监控", "--asset", taggedAssetID, "--profile", "two", "--value", "false")
 	got := mustRunTag(t, deps, "asset", "list", "--tags", "--search", "否")
 	if !strings.Contains(got, "监控=false") || strings.Contains(got, "监控=true") {

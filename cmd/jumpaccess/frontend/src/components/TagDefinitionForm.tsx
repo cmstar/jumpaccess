@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Boxes, ChevronDown, Minus, Plus } from 'lucide-react'
-import { newTagDefinition, tagApplies, type TagCatalog, type TagDefinition, type TagOption } from '../lib/tags'
+import { newTagDefinition, tagApplies, tagShowsName, type TagCatalog, type TagDefinition, type TagOption } from '../lib/tags'
 import type { Asset } from '../lib/backend'
 import { assetTypeGroups } from '../model/assetTypes'
 import { AssetIcon } from './AssetIcon'
@@ -54,9 +54,21 @@ function ScopeSelect({ scopes, onChange }: { scopes: string[]; onChange: (scopes
 function TagPreview({ draft }: { draft: TagDefinition }) {
   const samples = { string: '示例文本', number: '123', boolean: 'true', flag: '', enum: '示例选项' }
   const option = draft.type === 'enum' ? draft.options.find(item => item.name.trim()) : undefined
+  const name = draft.name.trim() || (draft.type === 'flag' ? '示例标记' : '示例标签')
   return <div className="tag-preview" role="group" aria-label="标签预览">
     预览
-    <TagChip definition={draft.name ? draft : { ...draft, name: '示例标记' }} value={option?.name ?? samples[draft.type]} />
+    <TagChip standalone definition={{ ...draft, name }} value={option?.name ?? samples[draft.type]} />
+  </div>
+}
+
+function TagSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
+  const id = useId()
+  return <div className="setting-row">
+    <label htmlFor={id}>{label}</label>
+    <button id={id} type="button" role="switch" aria-checked={checked}
+      className={checked ? 'switch on' : 'switch'} onClick={() => onChange(!checked)}>
+      <span />
+    </button>
   </div>
 }
 
@@ -75,7 +87,6 @@ interface DefinitionFormProps {
 const blankOption = { id: '', name: '', color: '' }
 
 export function TagDefinitionForm({ catalog, initial, busy, asset, error, status, onSubmit, onCancel, children }: DefinitionFormProps) {
-  const multiId = useId()
   const [edit, setEdit] = useState<{ draft: TagDefinition; revision: number }>()
   const draft = edit?.draft || initial || newTagDefinition()
   const [problem, setProblem] = useState('')
@@ -126,13 +137,8 @@ export function TagDefinitionForm({ catalog, initial, busy, asset, error, status
           </select>
         </label>
         <ScopeSelect scopes={draft.scopes} onChange={scopes => patch({ scopes })} />
-        {!single && <div className="setting-row">
-          <label htmlFor={multiId}>允许多值</label>
-          <button id={multiId} type="button" role="switch" aria-checked={draft.multi}
-            className={draft.multi ? 'switch on' : 'switch'} onClick={() => patch({ multi: !draft.multi })}>
-            <span />
-          </button>
-        </div>}
+        {!single && <TagSwitch label="允许多值" checked={draft.multi} onChange={multi => patch({ multi })} />}
+        {draft.type !== 'flag' && <TagSwitch label="显示标签名称" checked={tagShowsName(draft)} onChange={showName => patch({ showName })} />}
       </div>
       <div className="tag-field">
         默认颜色<TagColor label="默认颜色" value={draft.color} onChange={color => patch({ color })} />

@@ -307,12 +307,13 @@ test('资产详情编辑后更新列表和搜索，激活窗口时同步其他�
   const change = vi.spyOn(backend, 'changeTag')
   render(<App backend={backend} />)
   const row = within(await screen.findByTestId('asset-row-7f3c91bd'))
-  expect(await row.findByText('Order API')).toBeVisible()
+  expect(await row.findByText('用途: Order API')).toBeVisible()
   const detail = within(screen.getByRole('complementary', { name: '资产详情' }))
+  expect(detail.getByText('Order API')).toBeVisible()
   fireEvent.click(detail.getByRole('button', { name: '编辑用途' }))
   fireEvent.change(detail.getByLabelText('用途 的值'), { target: { value: 'Billing API' } })
   fireEvent.click(detail.getByRole('button', { name: '保存' }))
-  expect(await row.findByText('Billing API')).toBeVisible()
+  expect(await row.findByText('用途: Billing API')).toBeVisible()
   expect(change).toHaveBeenCalledWith(expect.objectContaining({
     action: 'set', assetId: '7f3c91bd', profile: 'office', organization: 'org-dev', tagId: 'usage', values: ['Billing API'],
   }))
@@ -2873,6 +2874,7 @@ test('快速连接按标签查询未加载的资产，跨字段匹配且仅凭�
   const input = dialog.getByRole('combobox')
   fireEvent.change(input, { target: { value: '10.0.1.1' } })
   expect(await dialog.findByText('offpage')).toBeVisible()
+  expect(dialog.getByText('用途: 10.0.1.1')).toBeVisible()
   expect(dialog.getAllByRole('row')).toHaveLength(1)
   expect(dialog.queryByText('solo')).not.toBeInTheDocument()
   expect(backend.listAssetsByIDs).not.toHaveBeenCalled()

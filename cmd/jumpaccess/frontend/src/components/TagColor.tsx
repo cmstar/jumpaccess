@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, Flag, Pipette, TriangleAlert } from 'lucide-react'
-import { tagColor, tagText, type TagDefinition } from '../lib/tags'
+import { tagColor, tagShowsName, tagText, type TagDefinition } from '../lib/tags'
 import './Tags.css'
 
 const palette = [
@@ -9,18 +9,21 @@ const palette = [
   ['靛蓝', '#555CCF'], ['紫色', '#9952D8'], ['粉色', '#E85398'], ['灰色', '#798691'],
 ]
 
-export function TagChip({ definition, value, issue = '', matched = false }: {
+export function TagChip({ definition, value, issue = '', matched = false, standalone = false }: {
   definition: TagDefinition
   value: string
   issue?: string
   matched?: boolean
+  standalone?: boolean
 }) {
   const style = { '--tag-color': issue ? 'var(--danger)' : tagColor(definition, value) } as CSSProperties
   const label = tagText(definition, value)
+  // 仅在独立展示时加名称，详情已有分组标题。无值标记的文字本身就是名称。
+  const text = standalone && value && tagShowsName(definition) ? `${definition.name}: ${label}` : label
   const tooltip = [definition.name, value && label, issue].filter(Boolean).join(' · ')
   return <span className={'tag-chip' + (matched ? ' tag-match' : '')} style={style} title={tooltip}>
     {issue ? <TriangleAlert aria-label={issue} /> : definition.type === 'flag' && <Flag aria-hidden="true" />}
-    <span className="tag-text">{label}</span>
+    <span className="tag-text">{text}</span>
   </span>
 }
 

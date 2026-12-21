@@ -208,7 +208,7 @@ jumpctl mcp serve --color always
 
 `get_server_info` 的 `data.capabilities` 列出 `list_tags`、`set_asset_tag` 和 `remove_asset_tag`。MCP 对全局标签定义仅提供只读查询，不支持创建、修改或删除定义。
 
-`list_tags` 仅查询本机标签库，无需指定 Profile 和组织，也无需登录 JumpServer。首个请求可传 `{}`，按 `limit` 和 `cursor` 分页。返回的 `data.items` 包含定义的 `id`、`name`、`type`、`multi`、`scopes`、`options` 和 `color`，枚举选项包含 `id`、`name` 和 `color`。列表包含未使用的定义，不返回资产、实际赋值或使用统计。
+`list_tags` 仅查询本机标签库，无需指定 Profile 和组织，也无需登录 JumpServer。首个请求可传 `{}`，按 `limit` 和 `cursor` 分页。返回的 `data.items` 包含定义的 `id`、`name`、`type`、`multi`、`showName`、`scopes`、`options` 和 `color`，枚举选项包含 `id`、`name` 和 `color`。布尔字段 `showName` 表示桌面端是否在值前显示标签名，不改变 MCP 返回的标签名称和值。列表包含未使用的定义，不返回资产、实际赋值或使用统计。
 
 `list_assets` 和 `get_asset` 都要求明确的 Profile 与 Organization ID。每次查询读取本机标签，按 UUID 合并到已授权的资产上。`items[]` 或 `asset` 中可选的 `tags` 数组按定义分组，每组有 `id`、`name`、`type` 和字符串数组 `values`。无值标记的值为 `[""]`。现有值不符合规则时保留原文，并附加 `issue`。
 

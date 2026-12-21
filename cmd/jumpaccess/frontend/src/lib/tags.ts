@@ -9,6 +9,7 @@ export interface TagOption {
 export interface TagDefinition extends TagOption {
   type: 'string' | 'number' | 'boolean' | 'flag' | 'enum'
   multi: boolean
+  showName?: boolean
   scopes: string[]
   options: TagOption[]
 }
@@ -37,7 +38,7 @@ export function emptyTagCatalog(): TagCatalog {
 }
 
 export function newTagDefinition(): TagDefinition {
-  return { id: '', name: '', type: 'string', color: '#357CE9', multi: true, options: [], scopes: [] }
+  return { id: '', name: '', type: 'string', color: '#357CE9', multi: true, showName: true, options: [], scopes: [] }
 }
 
 export function tagApplies(def: TagDefinition, asset: Pick<Asset, 'categoryValue' | 'category' | 'typeValue' | 'type'>): boolean {
@@ -69,6 +70,10 @@ export function tagIssue(def: TagDefinition, values: string[], asset: Parameters
 export function tagColor(def: TagDefinition, value: string): string {
   if (def.type === 'enum') return def.options.find(option => option.name === value)?.color || def.color
   return def.color
+}
+
+export function tagShowsName(def: TagDefinition): boolean {
+  return def.type === 'flag' || def.showName !== false
 }
 
 export function tagText(def: TagDefinition, value: string): string {

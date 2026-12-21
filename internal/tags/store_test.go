@@ -39,6 +39,32 @@ func TestNameUniquenessSurvivesReload(t *testing.T) {
 	}
 }
 
+func TestShowNameDefaultsOnAndPersistsExplicitChoice(t *testing.T) {
+	s := ForConfig(filepath.Join(t.TempDir(), "config.toml"))
+	legacy := `{"version":1,"revision":1,"definitions":[{"id":"cpu","name":"CPU核数","type":"number","color":"#123456"}],"records":{"` + testID + `":{"cpu":["004"]}}}`
+	if err := os.WriteFile(s.Path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Load()
+	if err != nil || !c.Definitions[0].ShowName {
+		t.Fatalf("旧定义未配置时应默认显示名称: %+v %v", c, err)
+	}
+	for _, show := range []bool{false, true} {
+		def := c.Definitions[0]
+		def.ShowName = show
+		apply(t, s, c, Change{Action: "save", Definition: &def})
+		next, err := s.Load()
+		if err != nil || next.Definitions[0].ShowName != show || !reflect.DeepEqual(next.Records, c.Records) {
+			t.Fatalf("显示设置应独立保存，不能改变原值: %+v %v", next, err)
+		}
+		c = next
+	}
+	c = apply(t, s, c, Change{Action: "save", Definition: &Definition{Name: "重点关注", Type: "flag", ShowName: false}})
+	if !c.Definitions[1].ShowName {
+		t.Fatal("无值标记必须显示名称")
+	}
+}
+
 func TestLoadNormalizesListsAndRejectsControlCharacters(t *testing.T) {
 	s := ForConfig(filepath.Join(t.TempDir(), "config.toml"))
 	write := func(value string) {

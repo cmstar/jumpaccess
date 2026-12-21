@@ -118,6 +118,7 @@ account = "account-id"
 
 - `--type` 可选 `string`（默认）、`number`、`boolean`、`flag` 或 `enum`。数值保留原文和前导零，布尔值填 `true` 或 `false`，无值标记 `flag` 省略 `--value`。
 - `--multi` 允许多个不同值，`--multi=false` 限为单值。新建字符串标签默认允许多值，其他类型默认单值。布尔和无值标记只允许单值。
+- `--show-name` 让桌面端在值前显示标签名，`--show-name=false` 只显示值。新建时默认开启，`update` 省略时保留原设置。无值标记始终显示名称。此选项不改变 CLI 输出格式。
 - `--scope` 可重复传入，例如 `--scope category:host --scope type:mysql`。命中任一范围即可赋值。指定范围会替换原列表，`--scope all` 恢复全部资产。
 - `--color '#RRGGBB'` 指定默认颜色。枚举使用重复的 `--option` 提供完整选项列表，`--option-color '生产=#E34A50'` 指定单项颜色，`--option-color '生产='` 恢复跟随默认颜色。
 - 枚举选项改名用 `tag update 环境 --rename-option 生产 --to 正式`，已赋的对应值一起改名。该操作不能与 `--option` 同时使用。
@@ -129,6 +130,7 @@ jumpctl tag add 内网IP --scope category:host --multi --color '#357CE9'
 jumpctl tag set 内网IP --asset 738b492a-6e31-482d-9d28-5c0184d2b60f --value 10.2.0.7 --value 10.3.0.7
 jumpctl tag set 用途 --asset 738b492a-6e31-482d-9d28-5c0184d2b60f --create --value 'Order API'
 jumpctl tag add 环境 --type enum --option 生产 --option 测试 --option-color '生产=#E34A50'
+jumpctl tag update 环境 --show-name=false
 jumpctl asset list --search '10.3.0.7 "Order API"' --tags
 ```
 

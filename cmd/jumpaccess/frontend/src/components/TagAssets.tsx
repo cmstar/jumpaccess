@@ -38,7 +38,7 @@ export function TagSummary({ catalog, asset, terms = [], limit = 3, onlyMatches 
   const more = items.slice(limit)
   const abnormal = more.some(item => item.issue)
   return <span className="tag-summary">
-    {items.slice(0, limit).map((item, index) => <TagChip key={index} {...item} />)}
+    {items.slice(0, limit).map((item, index) => <TagChip key={index} {...item} standalone />)}
     {!!more.length && <span className={abnormal ? 'tag-more tag-error' : 'tag-more'}>
       {abnormal && <TriangleAlert aria-label="其余标签中包含异常值" />}+{more.length}
     </span>}

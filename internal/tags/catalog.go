@@ -3,6 +3,7 @@ package tags
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -21,13 +22,25 @@ type Option struct {
 }
 
 type Definition struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Type    string   `json:"type"`
-	Color   string   `json:"color"`
-	Multi   bool     `json:"multi"`
-	Scopes  []string `json:"scopes"`
-	Options []Option `json:"options"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"`
+	Color    string   `json:"color"`
+	Multi    bool     `json:"multi"`
+	ShowName bool     `json:"showName"`
+	Scopes   []string `json:"scopes"`
+	Options  []Option `json:"options"`
+}
+
+// 旧版标签文件和未传该字段的客户端都默认显示名称，保留显式传入的 false。
+func (d *Definition) UnmarshalJSON(data []byte) error {
+	type plain Definition
+	value := plain{ShowName: true}
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*d = Definition(value)
+	return nil
 }
 
 // Records 按资产 UUID 和标签 ID 保存原文。异常由当前定义和资产属性推导。
@@ -191,6 +204,9 @@ func (c Catalog) index(id string) int {
 func (c *Catalog) saveDefinition(input Definition) (Definition, error) {
 	d := input
 	d.Name = strings.TrimSpace(d.Name)
+	if d.Type == "flag" {
+		d.ShowName = true
+	}
 	if d.Color == "" {
 		d.Color = "#357CE9"
 	}
